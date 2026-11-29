@@ -3,6 +3,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# Kommt aus dem CRM (KI-Agent > Handbook) und enthält Namen von Kontakten
+handbook/
 # Arbeitsdaten und Protokolle enthalten Personendaten
 work/
 logs/

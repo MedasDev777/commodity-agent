@@ -1,6 +1,7 @@
 """Wandelt das E-Mail-Handbook (Docx) in Markdown für den Agent um.
 
-Das Docx bleibt das Original und wird nie verändert. Die Markdown-Datei wird
+Das Original ist das Docx, das im CRM unter „KI-Agent“ hochgeladen wird.
+run_agent.py lädt es herunter und ruft convert() auf. Die Markdown-Datei wird
 nur von diesem Skript erzeugt und nie von Hand bearbeitet.
 
     python scripts/handbook.py convert   # Docx -> Markdown, danach Vollständigkeitsprüfung
@@ -233,30 +234,40 @@ def version_of(xml: str) -> str:
     return match.group(1) if match else "unbekannt"
 
 
-def convert() -> None:
-    xml = read_document(DOCX)
+def convert(docx: Path = DOCX, md_path: Path = MD) -> str:
+    """Wandelt um, prüft und schreibt die Markdown-Datei. Gibt die Version zurück.
+
+    Bei jedem Problem endet es mit SystemExit und einer lesbaren Meldung.
+    """
+    try:
+        xml = read_document(docx)
+    except (OSError, KeyError, zipfile.BadZipFile) as err:
+        sys.exit(f"Abbruch: Das Docx kann nicht gelesen werden ({err}).")
     ensure_supported(xml)
     md = convert_xml(xml)
     verify(xml, md)
 
     header = (
-        f"<!-- handbook-source: {DOCX.name} sha256={sha256(DOCX)} version={version_of(xml)} -->\n"
-        "<!-- Automatisch aus dem Docx erzeugt. Nicht von Hand bearbeiten: scripts/handbook.py convert -->\n\n"
+        f"<!-- handbook-source: {DOCX.name} sha256={sha256(docx)} version={version_of(xml)} -->\n"
+        "<!-- Automatisch aus dem Docx erzeugt. Nicht von Hand bearbeiten. -->\n\n"
     )
     full = header + md
     verify(xml, full)  # Auch die geschriebene Datei samt Kopfzeilen prüfen
-    MD.write_text(full, encoding="utf-8", newline="\n")
-    print(f"OK: {MD.relative_to(ROOT)} erzeugt ({version_of(xml)}, {len(words_from_docx(xml))} Wörter, {structure(xml)})")
+    md_path.write_text(full, encoding="utf-8", newline="\n")
+    print(f"OK: {md_path.name} erzeugt ({version_of(xml)}, {len(words_from_docx(xml))} Wörter, {structure(xml)})")
+    return version_of(xml)
 
 
-def check() -> None:
-    if not MD.exists():
-        sys.exit("Handbook nicht aktuell: Markdown-Datei fehlt. Bitte scripts/handbook.py convert ausführen.")
-    first = MD.read_text(encoding="utf-8").splitlines()[0]
+def check(docx: Path = DOCX, md_path: Path = MD) -> str:
+    """Prüft, ob die Markdown-Datei zum Docx gehört. Gibt die Version zurück."""
+    if not docx.exists() or not md_path.exists():
+        sys.exit("Handbook nicht aktuell: Docx oder Markdown-Datei fehlt. Der nächste Lauf lädt das Handbook aus dem CRM.")
+    first = md_path.read_text(encoding="utf-8").splitlines()[0]
     match = HEADER_RE.match(first)
-    if not match or match.group(2) != sha256(DOCX):
+    if not match or match.group(2) != sha256(docx):
         sys.exit("Handbook nicht aktuell: Das Docx wurde seit der letzten Umwandlung geändert.")
     print(f"OK: Handbook {match.group(3)} ist aktuell.")
+    return match.group(3)
 
 
 if __name__ == "__main__":

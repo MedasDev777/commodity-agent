@@ -53,6 +53,19 @@ def request(method: str, path: str, body: dict | None = None) -> tuple[int, dict
             return err.code, {"error": f"http_{err.code}"}
 
 
+def api(method: str, path: str, body: dict | None = None, ok: tuple[int, ...] = (200, 201)) -> dict:
+    """Für run_agent.py: wirft RuntimeError statt das Programm zu beenden."""
+    status, data = request(method, path, body)
+    if status not in ok:
+        raise RuntimeError(f"CRM {method} {path}: HTTP {status} {data}")
+    return data
+
+
+def download(url: str, target: Path) -> None:
+    with urllib.request.urlopen(url, timeout=120) as res:
+        target.write_bytes(res.read())
+
+
 def cmd_queue() -> None:
     status, data = request("GET", "/queue")
     if status != 200:

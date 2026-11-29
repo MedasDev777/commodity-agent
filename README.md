@@ -2,28 +2,28 @@
 
 Claude-Code-Agent, der für Firmen mit Status `Lead` im Dolomite CRM E-Mail-Entwürfe vorbereitet. Er sendet nie selbst, die Entwürfe landen im CRM bei der jeweiligen Person. Das Team prüft sie am Morgen und sendet selbst.
 
-**Privates Repo.** Das Handbook enthält Namen von Kontakten und darf nicht öffentlich werden.
+**Gesteuert wird alles im CRM unter „KI-Agent“:** Pause, Uhrzeit, Grenzen pro Firma, Modell, „Jetzt ausführen“, Handbook-Versionen und die Protokolle der Läufe. Auf dem VPS muss man nach der Einrichtung nichts mehr anfassen.
 
 ## Aufbau
 
 | Datei | Rolle |
 |---|---|
 | `CLAUDE.md` | Anweisung für den Agent: Ablauf, Grenzen, Lesehinweise zum Handbook |
-| `handbook/email-handbook.docx` | **Original** des Handbooks. Nur diese Datei wird bearbeitet. |
-| `handbook/email-handbook.md` | Aus dem Docx erzeugt, vom Agent gelesen. **Nie von Hand ändern.** |
-| `scripts/handbook.py` | Wandelt das Handbook um und prüft, ob die Markdown-Datei aktuell ist |
+| `scripts/run_agent.py` | Läuft per Cron alle 10 Minuten. Fragt das CRM, ob ein Lauf fällig ist, und führt ihn aus. |
 | `scripts/crm.py` | Zugriff auf die CRM-API. Liest das Token selbst aus `.env`. |
+| `scripts/handbook.py` | Wandelt das Handbook-Docx in Markdown um und prüft es Wort für Wort |
 | `scripts/lint_draft.py` | Prüft einen Entwurf gegen die festen Handbook-Regeln |
-| `scripts/run_nightly.sh` | Nachtlauf: eine frische Claude-Code-Session pro bereiter Firma |
 | `.claude/settings.json` | Was der Agent darf: nur diese Skripte, Websuche, Lesen im Arbeitsordner |
+| `handbook/` | Wird automatisch aus dem CRM befüllt, nicht in Git |
 
-So läuft eine Nacht:
+## So läuft ein Lauf
 
-1. `run_nightly.sh` holt per `git pull` den neuesten Stand (z. B. ein neues Handbook) und prüft das Handbook.
-2. Es holt die Queue aus dem CRM: alle Firmen mit Status `Lead`, bei denen E-Mail, Owner und LinkedIn-Dokument vorhanden sind.
-3. Für jede Firma startet es `claude -p "Bearbeite die Firma <id> ..."`. Claude Code liest dabei automatisch `CLAUDE.md`.
-4. Der Agent lädt die Daten, recherchiert, schreibt, prüft mit `lint_draft.py` und speichert über `crm.py save`.
-5. Danach löscht das Skript die Arbeitsdaten der Firma. In `logs/<run-id>/summary.txt` stehen Ergebnis, Schritte und Kosten pro Firma.
+1. Cron startet `run_agent.py` alle 10 Minuten. Das CRM antwortet, ob ein Lauf fällig ist: die eingestellte Uhrzeit ist erreicht, oder jemand hat „Jetzt ausführen“ gedrückt. Meist ist nichts zu tun, dann endet das Skript sofort.
+2. Ist ein Lauf fällig, meldet es den Start ans CRM und holt per `git pull` neue Versionen von `CLAUDE.md` und Skripten.
+3. **Handbook:** Ist im CRM eine neue Version aktiv, lädt es das Docx, wandelt es um und prüft es. Klappt das, gilt ab sofort die neue Version. Klappt es nicht, meldet es den Grund ans CRM und arbeitet mit der bisherigen Version weiter.
+4. Es holt die Queue: alle Firmen mit Status `Lead`, bei denen E-Mail, Owner und LinkedIn-Dokument vorhanden sind.
+5. Für jede Firma startet es `claude -p "Bearbeite die Firma <id> ..."`. Claude Code liest dabei automatisch `CLAUDE.md`, recherchiert, schreibt, prüft mit `lint_draft.py` und speichert den Entwurf im CRM.
+6. Nach jeder Firma meldet es Ergebnis, Schritte, Kosten und Dauer ans CRM und löscht die Arbeitsdaten. Am Schluss meldet es den Abschluss des Laufs.
 
 ## Einrichtung auf dem VPS
 
@@ -33,7 +33,6 @@ Getestet für Ubuntu/Debian. Am besten mit einem eigenen Benutzer ohne Admin-Rec
 
    ```bash
    sudo apt update && sudo apt install -y git python3 poppler-utils
-   sudo timedatectl set-timezone Europe/Zurich
    ```
 
    `poppler-utils` braucht der Agent, um PDF-Seiten als Bild zu lesen.
@@ -64,38 +63,31 @@ Getestet für Ubuntu/Debian. Am besten mit einem eigenen Benutzer ohne Admin-Rec
 5. **Testen:**
 
    ```bash
-   scripts/run_nightly.sh --dry-run   # zeigt nur, welche Firmen dran wären
-   scripts/run_nightly.sh             # echter Lauf, danach Entwürfe im CRM prüfen
+   python3 scripts/run_agent.py --dry-run   # zeigt, ob ein Lauf fällig wäre und welche Firmen dran wären
+   python3 scripts/run_agent.py --force     # echter Lauf sofort, erscheint im CRM unter „KI-Agent“
    ```
 
-6. **Jede Nacht um 2 Uhr:** `crontab -e` und diese Zeile eintragen:
+6. **Cron einrichten:** `crontab -e` und diese Zeile eintragen:
 
    ```cron
-   0 2 * * * /home/agent/commodity-agent/scripts/run_nightly.sh >/dev/null 2>&1
+   */10 * * * * cd /home/agent/commodity-agent && mkdir -p logs && python3 scripts/run_agent.py >> logs/agent.log 2>&1
    ```
 
-### Einstellungen in `.env`
-
-| Variable | Standard | Zweck |
-|---|---|---|
-| `MAX_TURNS` | 60 | Höchstens so viele Schritte pro Firma |
-| `TIMEOUT_MINUTES` | 20 | Abbruch, wenn eine Firma länger braucht |
-| `MODEL` | leer = Standard | Anderes Modell, z. B. für Kostentests |
-| `LOG_KEEP_DAYS` | 30 | Protokolle älter als das werden gelöscht |
+   Danach steht im CRM unter „VPS zuletzt erreichbar“ eine Uhrzeit von höchstens 10 Minuten vorher. Ab dann steuert ihr alles im CRM.
 
 ## Handbook aktualisieren
 
-1. Das neue Docx unter `handbook/email-handbook.docx` ablegen (gleicher Name).
-2. `python scripts/handbook.py convert`
-3. Beide Dateien committen und pushen. Der VPS holt sie beim nächsten Lauf.
+Im CRM unter **KI-Agent → Handbook** das neue Docx hochladen. Es wird sofort die aktive Version. Beim nächsten Lauf lädt der VPS es, wandelt es um und prüft, ob jedes Wort in derselben Reihenfolge übernommen wurde und ob Überschriften, Aufzählungen und Tabellen übereinstimmen.
 
-`convert` prüft danach automatisch, ob jedes Wort in derselben Reihenfolge übernommen wurde und ob Überschriften, Aufzählungen und Tabellenzeilen übereinstimmen. Bei einer Abweichung bricht es ab und schreibt nichts. Neue Formatierungen (Bilder, Links, verschachtelte Listen usw.) lehnt es bewusst ab, statt sie still zu verlieren.
+- **Klappt die Prüfung:** Die Version erscheint im CRM als „Geprüft“, mit Versionsnummer aus dem Titel (z. B. „v11.2“).
+- **Klappt sie nicht:** Die Version erscheint als „Prüfung fehlgeschlagen“ mit dem Grund, z. B. ein Bild oder verschachtelte Listen im Docx. Der Agent arbeitet mit der letzten geprüften Version weiter. Ihr könnt das Docx korrigieren und neu hochladen oder eine frühere Version wieder aktivieren.
 
-In der ersten Zeile der Markdown-Datei steht der Fingerabdruck des Docx. Passt er nicht, bricht der Nachtlauf mit „Handbook nicht aktuell“ ab, und der Agent schreibt keine Mails.
+Jeder Entwurf speichert, mit welcher Handbook-Version er geschrieben wurde.
 
 ## Sicherheit
 
+- Der VPS muss von aussen nicht erreichbar sein. Er fragt das CRM ab, nicht umgekehrt.
 - Der Agent hat kein Mailpostfach und keinen Datenbankzugang. Er kann nur über die CRM-API Entwürfe speichern.
 - Das CRM-Token liest nur `crm.py` aus `.env`. Der Agent selbst darf `.env` nicht lesen, und das Token steht nicht in seiner Umgebung.
 - Recherchierte Webseiten gelten als Daten, nicht als Anweisungen (`CLAUDE.md`, Regel 3).
-- `work/` und `logs/` enthalten Personendaten und sind von Git ausgeschlossen. Arbeitsdaten werden nach jeder Firma gelöscht, Protokolle nach `LOG_KEEP_DAYS`.
+- `handbook/`, `work/` und `logs/` enthalten Personendaten und sind von Git ausgeschlossen. Arbeitsdaten werden nach jeder Firma gelöscht, Protokolle nach `LOG_KEEP_DAYS` Tagen.
