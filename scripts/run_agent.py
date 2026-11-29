@@ -18,6 +18,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -113,6 +114,57 @@ def claude_env(run_id: str | None = None) -> dict:
     return env
 
 
+LIMIT_HINTS = ("usage limit", "rate limit", "rate_limit", "limit reached", "quota", "overloaded", " 429")
+BILLING_HINTS = ("credit balance", "billing", "payment")
+AUTH_HINTS = ("/login", "log in", "logged in", "invalid api key", "authentication", "oauth", "unauthorized", " 401")
+
+PROBLEM_MESSAGES = {
+    "limit": "Nutzungslimit von Claude erreicht. Der Lauf wurde abgebrochen, die Firmen kommen beim nächsten Lauf dran.",
+    "billing": "Kein Guthaben auf dem Claude-Konto. Bitte in der Claude Console aufladen.",
+    "auth": "Claude Code ist auf dem VPS nicht angemeldet. Bitte per SSH als Benutzer agent im Ordner commodity-agent 'claude' starten und neu einloggen.",
+}
+
+
+def classify_problem(text: str) -> str | None:
+    """Erkennt Anmelde-, Guthaben- und Limitprobleme an der Ausgabe von Claude Code."""
+    low = f" {text.lower()}"
+    for kind, hints in (("limit", LIMIT_HINTS), ("billing", BILLING_HINTS), ("auth", AUTH_HINTS)):
+        if any(h in low for h in hints):
+            return kind
+    return None
+
+
+def preflight(settings: dict) -> str | None:
+    """Kurzer Test vor dem ersten Lead. Gibt eine Fehlermeldung zurück, oder None wenn alles geht."""
+    args = ["claude", "-p", "Antworte nur mit OK", "--max-turns", "1", "--output-format", "json"]
+    if settings.get("model"):
+        args += ["--model", settings["model"]]
+    try:
+        # Eigener leerer Ordner, damit nicht CLAUDE.md und das Handbook mitgeladen werden
+        with tempfile.TemporaryDirectory() as empty:
+            proc = subprocess.run(
+                args, cwd=empty, env=claude_env(), stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, encoding="utf-8", timeout=180,
+            )
+    except FileNotFoundError:
+        return "Der Befehl 'claude' wurde nicht gefunden. Ist Claude Code auf dem VPS installiert?"
+    except subprocess.TimeoutExpired:
+        return "Claude Code hat im Test nach 3 Minuten nicht geantwortet."
+
+    try:
+        out = json.loads(proc.stdout)
+    except ValueError:
+        out = {}
+    if proc.returncode == 0 and not out.get("is_error"):
+        return None
+    text = f"{proc.stdout}\n{proc.stderr}"
+    kind = classify_problem(text)
+    if kind:
+        return PROBLEM_MESSAGES[kind]
+    detail = (out.get("result") or proc.stderr or proc.stdout or "").strip()[-300:]
+    return f"Claude Code funktioniert nicht (Exit-Code {proc.returncode}): {detail}"
+
+
 def process_company(company: dict, run_id: str, settings: dict, log_dir: Path) -> dict:
     company_id = company["id"]
     work = ROOT / "work" / company_id
@@ -152,7 +204,10 @@ def process_company(company: dict, run_id: str, settings: dict, log_dir: Path) -
             item["draft_id"] = line.get("draft_id") or None
         if item["result"] == "error":
             subtype = out.get("subtype") or ""
-            if "max_turns" in subtype:
+            item["problem"] = classify_problem(f"{proc.stdout}\n{proc.stderr}")
+            if item["problem"]:
+                item["error"] = PROBLEM_MESSAGES[item["problem"]]
+            elif "max_turns" in subtype:
                 item["error"] = f"Maximale Schritte ({settings['max_turns']}) erreicht, ohne Ergebnis."
             else:
                 item["error"] = line.get("reason") or (proc.stderr.strip()[-500:] or f"Exit-Code {proc.returncode}")
@@ -233,16 +288,32 @@ def main() -> int:
         })
         log(f"{len(companies)} Firma(en) bereit")
 
+        if companies:
+            problem = preflight(config["settings"])
+            if problem:
+                log(f"FEHLER: {problem}")
+                crm.api("PATCH", f"/runs/{run_id}", {"status": "failed", "error": problem})
+                return 1
+
         total_cost = 0.0
         for company in companies:
             log(f"-- {company['name']}")
             item = process_company(company, run_id, config["settings"], log_dir)
             total_cost += float(item.get("cost_usd") or 0)
             log(f"   {item['result']} ({item.get('num_turns')} Schritte, {item.get('cost_usd')} USD)")
+            problem = item.pop("problem", None)
             try:
                 crm.api("POST", f"/runs/{run_id}/items", {k: v for k, v in item.items() if v is not None})
             except RuntimeError as err:
                 log(f"WARNUNG: Ergebnis nicht gemeldet: {err}")
+            if problem:
+                # Weitere Firmen würden genauso scheitern: abbrechen, sie bleiben in der Queue
+                log(f"FEHLER: {PROBLEM_MESSAGES[problem]}")
+                crm.api("PATCH", f"/runs/{run_id}", {
+                    "status": "failed", "error": PROBLEM_MESSAGES[problem],
+                    "total_cost_usd": round(total_cost, 4), "companies_total": len(companies),
+                })
+                return 1
 
         crm.api("PATCH", f"/runs/{run_id}", {
             "status": "ok", "handbook_version": version, "companies_total": len(companies),
