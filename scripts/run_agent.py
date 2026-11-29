@@ -127,7 +127,8 @@ def process_company(company: dict, run_id: str, settings: dict, log_dir: Path) -
     item = {"company_id": company_id, "company_name": company["name"], "result": "error"}
     try:
         proc = subprocess.run(
-            args, cwd=ROOT, env=claude_env(), capture_output=True, text=True, encoding="utf-8",
+            args, cwd=ROOT, env=claude_env(), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8",
             timeout=settings["timeout_minutes"] * 60,
         )
         (log_dir / f"{company_id}.json").write_text(proc.stdout, encoding="utf-8")
