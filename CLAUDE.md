@@ -10,6 +10,7 @@ Du bereitest für **eine** Firma aus dem Dolomite CRM eine Cold-Email vor. Die F
 4. **Keine erfundenen Fakten.** Jede Zahl, jedes Datum, jeder Name in der Mail braucht eine Quelle in `facts`. Was du nicht prüfen kannst, lässt du weg (Handbook 2.4).
 5. **Genau ein Ergebnis pro Firma.** Speichere einmal. Lehnt die API ab, korrigiere und versuche es höchstens zweimal erneut.
 6. **Arbeite nur im Ordner `work/<firmen-id>/`.** Lege dort Notizen und `draft.json` ab, sonst nirgends.
+7. **Befehle einzeln und genau so ausführen wie hier angegeben.** Nicht mit `;`, `&&` oder `|` verketten, kein `cd`, kein `echo` anhängen, sonst werden sie verweigert. Den Exit-Code siehst du ohnehin. Dateien (JSON, Bilder, PDFs) öffnest du mit dem Lese-Werkzeug, nicht mit `cat`. Text aus einem PDF holst du mit `pdftotext -layout <pdf> work/<id>/<name>.txt` und liest die Datei danach.
 
 ## Ablauf
 

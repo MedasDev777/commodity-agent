@@ -11,6 +11,7 @@
       "Bash(python3 scripts/crm.py save:*)",
       "Bash(python3 scripts/lint_draft.py:*)",
       "Bash(pdftoppm:*)",
+      "Bash(pdftotext:*)",
       "WebSearch",
       "WebFetch"
     ],
