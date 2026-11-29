@@ -2,5 +2,11 @@ __pycache__/
 *.pyc
 .env
 .env.*
+!.env.example
+# Arbeitsdaten und Protokolle enthalten Personendaten
+work/
+logs/
+data/
+.run.lock/
 # Word-Sperrdatei beim Bearbeiten
 ~$*.docx

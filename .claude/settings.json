@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./handbook/**)",
+      "Read(./work/**)",
+      "Read(./CLAUDE.md)",
+      "Write(./work/**)",
+      "Edit(./work/**)",
+      "Bash(python3 scripts/handbook.py check)",
+      "Bash(python3 scripts/crm.py company:*)",
+      "Bash(python3 scripts/crm.py save:*)",
+      "Bash(python3 scripts/lint_draft.py:*)",
+      "Bash(pdftoppm:*)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./logs/**)",
+      "Write(./handbook/**)",
+      "Edit(./handbook/**)",
+      "Write(./scripts/**)",
+      "Edit(./scripts/**)",
+      "Write(./CLAUDE.md)",
+      "Edit(./CLAUDE.md)",
+      "Write(./.claude/**)",
+      "Edit(./.claude/**)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(git:*)",
+      "Bash(rm:*)",
+      "Bash(cat:*)",
+      "Bash(env)",
+      "Bash(printenv:*)"
+    ]
+  }
+}
