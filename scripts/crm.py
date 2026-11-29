@@ -2,6 +2,7 @@
 
     python3 scripts/crm.py queue                         # bereite Firmen (IDs) und wartende Firmen
     python3 scripts/crm.py company <id> --out <ordner>   # Firmendaten + LinkedIn-Dokumente speichern
+    python3 scripts/crm.py assign-owner <person-id>      # Owner vergeben lassen (abwechselnd Niels/Dili)
     python3 scripts/crm.py save <draft.json>             # Entwurf oder Ergebnis im CRM speichern
 
 Das Token wird aus .env gelesen und nie ausgegeben. So landet es weder in
@@ -101,13 +102,23 @@ def cmd_company(company_id: str, out: Path) -> None:
         mails = p["email_history"]
         sent = sum(e["direction"] == "sent" for e in mails["emails"])
         received = len(mails["emails"]) - sent
+        contacted = {True: "schon angeschrieben", False: "noch nie angeschrieben", None: "unbekannt"}[
+            mails.get("already_contacted")
+        ]
         docs = [d["local_path"] for d in p["documents"]]
         print(
             f"- {p['first_name']} {p['last_name']} | {p['role']} | Owner: {p['owner'] or '-'} | "
             f"E-Mail: {'ja' if p['email'] else 'nein'} | Dokumente: {docs or '-'} | "
-            f"Mails: {mails['status']} ({sent} gesendet, {received} empfangen)"
+            f"Mails: {mails['status']} ({sent} gesendet, {received} empfangen, {contacted})"
         )
     print(f"Letzte Entwürfe anderer Firmen: {len(data['recent_drafts'])}")
+
+
+def cmd_assign_owner(person_id: str) -> None:
+    status, data = request("POST", f"/people/{person_id}/assign-owner")
+    print(json.dumps({"http_status": status, **data}, ensure_ascii=False))
+    if status != 200:
+        sys.exit(1)
 
 
 def cmd_save(path: Path) -> None:
@@ -127,6 +138,8 @@ if __name__ == "__main__":
         cmd_queue()
     elif args[:1] == ["company"] and len(args) == 4 and args[2] == "--out":
         cmd_company(args[1], ROOT / args[3])
+    elif args[:1] == ["assign-owner"] and len(args) == 2:
+        cmd_assign_owner(args[1])
     elif args[:1] == ["save"] and len(args) == 2:
         cmd_save(ROOT / args[1])
     else:

@@ -7,6 +7,7 @@
       "Edit(./work/**)",
       "Bash(python3 scripts/handbook.py check)",
       "Bash(python3 scripts/crm.py company:*)",
+      "Bash(python3 scripts/crm.py assign-owner:*)",
       "Bash(python3 scripts/crm.py save:*)",
       "Bash(python3 scripts/lint_draft.py:*)",
       "Bash(pdftoppm:*)",

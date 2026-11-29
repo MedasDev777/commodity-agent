@@ -16,9 +16,14 @@ Du bereitest für **eine** Firma aus dem Dolomite CRM eine Cold-Email vor. Die F
 1. **Handbook prüfen:** `python3 scripts/handbook.py check`. Bei Fehler sofort aufhören und als letzte Zeile `{"company_id": "<id>", "result": "error", "reason": "handbook_stale"}` ausgeben.
 2. **Handbook lesen:** `handbook/email-handbook.md` vollständig.
 3. **Daten holen:** `python3 scripts/crm.py company <id> --out work/<id>`. Danach `work/<id>/company.json` lesen. Darin stehen Firma, Personen, Lead Report, Notizen, Mailverlauf jeder Person und `recent_drafts` (letzte Entwürfe anderer Firmen).
-4. **Person wählen:** Nur Personen mit E-Mail und Owner kommen in Frage. Hat eine Person eine LinkedIn-URL, braucht sie auch ein Dokument. Gibt es mehrere, nimm Einkauf vor Werk vor Management (Handbook v11.1, Punkt 1). Schreib genau einer Person.
+4. **Person wählen:**
+   - In Frage kommen nur Personen mit E-Mail, mit LinkedIn-Dokument (falls eine LinkedIn-URL eingetragen ist) und mit `email_history.already_contacted: false`.
+   - **Wer schon eine Mail bekommen oder geschrieben hat, bekommt nie eine Kaltmail**, auch wenn die Firma auf „Lead“ steht. Der Verlauf deckt beide Postfächer ab (Niels und Dili). Ist `already_contacted` `null`, konnte das Postfach nicht gelesen werden: Nimm die Person dann nicht.
+   - Gibt es mehrere, nimm Einkauf vor Werk vor Management (Handbook v11.1, Punkt 1). Schreib genau einer Person.
+   - Bleibt niemand übrig, speichere `needs_input` mit dem Grund, z. B. „Alle Personen wurden schon angeschrieben, es braucht eine neue Person.“
+   - **Owner:** Hat die gewählte Person keinen Owner, rufe `python3 scripts/crm.py assign-owner <person-id>` auf. Das CRM vergibt ihn abwechselnd (Niels, Dili, …), bei einem Zweitkontakt an der Firma den anderen Absender. Der Owner ist der Absender.
 5. **LinkedIn-Dokument lesen:** die Dateien unter `documents[].local_path`. Ist Text zu klein, rendere die PDF-Seite neu: `pdftoppm -r 200 -png <pdf> work/<id>/page`. Bleibt etwas unlesbar, verwende es nicht und vermerke es (2.1a).
-6. **Mailverlauf auswerten:** Wurde an diese Firma schon gesendet, ist es ein Zweitkontakt (8.10): anderer Hook, anderer Fakt, anderer Absender als beim ersten Kontakt. Ausnahmen aus 8.10 beachten (Bounce, klarer Sprung in der Hierarchie). Gibt es eine Antwort, schreib keine neue Kaltmail, sondern `needs_input` mit dem Hinweis auf die Antwort.
+6. **Mailverlauf der Firma auswerten:** Wurden andere Personen der Firma schon angeschrieben, ist es ein Zweitkontakt (8.10): Nimm einen anderen Hook und einen anderen Fakt als in diesen Mails und erwähne den ersten Kontakt nicht (Ausnahmen aus 8.10: Bounce, klarer Sprung in der Hierarchie). Ist der Owner der gewählten Person derselbe wie der frühere Absender, vermerke das in `flags`. Hat jemand der Firma geantwortet, schreib keine neue Kaltmail, sondern `needs_input` mit dem Hinweis auf die Antwort.
 7. **Recherche nach Handbook 2.2–2.6:**
    - Zuerst klären, ob **das konkrete Werk der Person** selbst Glas aus Rohstoffen schmilzt (2.6). Viele Konzerne haben Werke, die nur härten, beschichten oder weiterverarbeiten.
    - Dann einen aktuellen Fakt suchen: Werk, dann Land, dann Gruppe, sonst ein geprüfter fester Fakt (2.2). „Aktuell“ heisst höchstens 6 Monate alt, mit Datum geprüft (2.5).
@@ -35,7 +40,7 @@ Du bereitest für **eine** Firma aus dem Dolomite CRM eine Cold-Email vor. Die F
    | Angaben fehlen, Dokument unlesbar, Antwort im Verlauf | `needs_input` |
    | Sonst | `ready`, Erstmail nach Kapitel 4 |
 
-9. **Schreiben:** Englisch, nach Kapitel 3–7 des Handbooks. Absender ist der Owner der Person, ausser 8.10 verlangt einen Wechsel:
+9. **Schreiben:** Englisch, nach Kapitel 3–7 des Handbooks. Absender ist immer der Owner der Person:
 
    | Owner | Vorstellung | Unterschrift |
    |---|---|---|
@@ -44,7 +49,7 @@ Du bereitest für **eine** Firma aus dem Dolomite CRM eine Cold-Email vor. Die F
 
    Variiere Formulierungen gegenüber `recent_drafts` (6.2, 8.5).
 10. **Prüfen:** `work/<id>/draft.json` schreiben, dann `python3 scripts/lint_draft.py work/<id>/draft.json --kind <art>` mit `standard`, `qualifying` (8.2), `forward_request` (8.4) oder `generic_inbox` (8.3). Fehler beheben, bis `OK` kommt. Warnungen prüfen und begründet stehen lassen oder beheben. Danach die Checkliste aus Kapitel 10 des Handbooks selbst durchgehen.
-11. **Speichern:** `python3 scripts/crm.py save work/<id>/draft.json`.
+11. **Speichern:** `python3 scripts/crm.py save work/<id>/draft.json`. Antwortet das CRM mit `person_already_contacted`, wähle eine andere Person oder speichere `needs_input`.
 12. **Letzte Zeile deiner Antwort,** genau so, ohne weiteren Text danach:
     `{"company_id": "<id>", "result": "<ready|needs_input|wrong_fit|error>", "draft_id": "<id oder null>"}`
 
