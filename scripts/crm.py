@@ -10,6 +10,7 @@ Befehlen noch im Verlauf des Agents. Nur Python-Standardbibliothek.
 """
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -115,7 +116,9 @@ def cmd_company(company_id: str, out: Path) -> None:
 
 
 def cmd_assign_owner(person_id: str) -> None:
-    status, data = request("POST", f"/people/{person_id}/assign-owner")
+    # run_agent.py setzt AGENT_RUN_ID, damit die Vergabe im CRM beim richtigen Lauf erscheint
+    run_id = os.environ.get("AGENT_RUN_ID") or None
+    status, data = request("POST", f"/people/{person_id}/assign-owner", {"run_id": run_id})
     print(json.dumps({"http_status": status, **data}, ensure_ascii=False))
     if status != 200:
         sys.exit(1)

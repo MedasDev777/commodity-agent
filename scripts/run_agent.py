@@ -102,10 +102,12 @@ def sync_handbook(info: dict | None) -> tuple[str | None, str | None]:
     return version, None
 
 
-def claude_env() -> dict:
+def claude_env(run_id: str | None = None) -> dict:
     # Nur das Nötigste. Das CRM-Token kennt der Agent nicht, das liest crm.py selbst.
     env = {key: os.environ[key] for key in ("HOME", "PATH", "LANG", "USER") if key in os.environ}
     env.setdefault("LANG", "C.UTF-8")
+    if run_id:
+        env["AGENT_RUN_ID"] = run_id
     if crm.ENV.get("ANTHROPIC_API_KEY"):
         env["ANTHROPIC_API_KEY"] = crm.ENV["ANTHROPIC_API_KEY"]
     return env
@@ -127,7 +129,7 @@ def process_company(company: dict, run_id: str, settings: dict, log_dir: Path) -
     item = {"company_id": company_id, "company_name": company["name"], "result": "error"}
     try:
         proc = subprocess.run(
-            args, cwd=ROOT, env=claude_env(), stdin=subprocess.DEVNULL,
+            args, cwd=ROOT, env=claude_env(run_id), stdin=subprocess.DEVNULL,
             capture_output=True, text=True, encoding="utf-8",
             timeout=settings["timeout_minutes"] * 60,
         )
