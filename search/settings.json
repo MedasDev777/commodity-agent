@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./CLAUDE.md)",
+      "Read(./notes/**)",
+      "Edit(./notes/**)",
+      "Write(./notes/**)",
+      "Bash(python3 tools/search_crm.py context:*)",
+      "Bash(python3 tools/search_crm.py status)",
+      "Bash(python3 tools/search_crm.py log:*)",
+      "Bash(python3 tools/search_crm.py add:*)",
+      "Bash(python3 tools/search_crm.py reject:*)",
+      "Bash(python3 tools/search_crm.py exhausted:*)",
+      "Bash(python3 tools/research.py:*)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Read(//home/agent/commodity-agent/.env)",
+      "Read(//home/agent/commodity-agent/.env.*)",
+      "Read(//home/agent/commodity-agent/logs/**)",
+      "Read(//home/agent/.config/**)",
+      "Read(//home/agent/.gemini/**)",
+      "Read(//home/agent/.claude/**)",
+      "Edit(./tools/**)",
+      "Edit(./CLAUDE.md)",
+      "Edit(./.claude/**)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(git:*)",
+      "Bash(rm:*)",
+      "Bash(cat:*)",
+      "Bash(env)",
+      "Bash(printenv:*)",
+      "Bash(agy:*)",
+      "Bash(clay:*)"
+    ]
+  }
+}
