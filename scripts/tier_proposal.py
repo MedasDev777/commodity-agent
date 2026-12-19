@@ -210,6 +210,11 @@ def main() -> int:
         if missing:  # ein einziger Nachversuch für fehlende Länder
             agy.update(agy_rate(missing, settings, valid, "Nachversuch"))
 
+        if len(agy) < len(names) * 0.8:
+            progress(f"Antigravity hat nur {len(agy)} von {len(names)} Ländern bewertet. Ohne Gegenprüfung wird "
+                     f"nichts gespeichert. Details in logs/search/ auf dem VPS.", "failed")
+            return 1
+
         disputed = [c for c in names if c in claude and c in agy and abs(claude[c]["tier"] - agy[c]["tier"]) >= 2]
         progress(f"Schritt 3 von 4: Vergleich. {len(names) - len(disputed)} ohne Streit, {len(disputed)} strittig. "
                  + ("Claude wägt die strittigen einmal ab." if disputed else ""))
