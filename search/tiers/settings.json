@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./CLAUDE.md)",
+      "Read(./notes/**)",
+      "Edit(./notes/**)",
+      "Write(./notes/**)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Bash",
+      "Read(//home/agent/commodity-agent/**)",
+      "Read(//home/agent/.config/**)",
+      "Read(//home/agent/.gemini/**)",
+      "Read(//home/agent/.claude/**)",
+      "Edit(./CLAUDE.md)",
+      "Edit(./.claude/**)"
+    ]
+  }
+}

@@ -4,6 +4,9 @@ Clay-Import angefordert ist, und führt ihn aus.
     python3 scripts/run_search.py            # Normalfall (Cron)
     python3 scripts/run_search.py --dry-run  # nur anzeigen, was anstünde
 
+Ausserdem auf Anforderung: Clay-Liste holen (clay_import.py) und Stufen
+vorschlagen (tier_proposal.py, Konsens von Claude und Antigravity).
+
 Ein Suchlauf:
   1. Lauf im CRM anlegen (höchstens „Firmen pro Lauf“ Treffer)
   2. Nächstes Land, das nicht erschöpft ist; für jedes Land eine frische
@@ -241,9 +244,10 @@ def main() -> int:
     if "--dry-run" in sys.argv:
         nxt = next((c["country"] for c in config["countries"] if c["status"] != "exhausted"), None)
         log(f"Dry run: Lauf angefordert={config['run_requested']}, läuft={config['running']}, "
-            f"Clay angefordert={config['clay_requested']}, nächstes Land={nxt}")
+            f"Clay angefordert={config['clay_requested']}, Stufen angefordert={config.get('tiers_requested')}, "
+            f"nächstes Land={nxt}")
         return 0
-    if not (config["clay_requested"] or config["run_requested"]):
+    if not (config["clay_requested"] or config["run_requested"] or config.get("tiers_requested")):
         return 0  # Normalfall: nichts zu tun, kein Protokoll
     if not acquire_lock():
         log("Ein anderer Such- oder Clay-Lauf ist lokal noch aktiv (.search.lock).")
@@ -255,6 +259,9 @@ def main() -> int:
         if config["clay_requested"]:
             log("Clay-Import angefordert")
             code = subprocess.run([sys.executable, str(ROOT / "scripts" / "clay_import.py")], cwd=ROOT).returncode
+        if config.get("tiers_requested"):
+            log("Stufenvorschlag angefordert")
+            code = subprocess.run([sys.executable, str(ROOT / "scripts" / "tier_proposal.py")], cwd=ROOT).returncode or code
         if config["run_requested"]:
             code = do_run(search_api.api("GET", "/config")) or code
         return code
