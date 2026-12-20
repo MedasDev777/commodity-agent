@@ -37,6 +37,9 @@ START_TIMEOUT_S = 90
 # Kennzeichen am Bildschirm (Antigravity 1.6.x)
 READY_HINT = "for shortcuts"
 TRUST_HINT = "Do you trust the contents of this project"
+# Hinweisfenster (z. B. "Introducing Gemini Helium"), die Tasten abfangen, bis man sie schliesst
+DISMISS_HINT = "esc to dismiss"
+SUBMIT_TRIES = 3
 LIMIT_HINTS = ("quota exceeded", "limit reached", "rate limit", "resource exhausted", "usage limit")
 
 
@@ -110,6 +113,22 @@ def _log(label: str, prompt: str, screen: str, reply: Reply, model: str) -> None
     }, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _dismiss_popups(session: str) -> None:
+    """Schliesst Hinweisfenster mit Esc, sonst schlucken sie die Eingabe."""
+    for _ in range(5):
+        if DISMISS_HINT not in _screen(session).lower():
+            return
+        _tmux("send-keys", "-t", session, "Escape")
+        time.sleep(1.5)
+
+
+def _still_in_input(session: str, prompt: str) -> bool:
+    """Steht der Auftrag noch unten im Eingabefeld, also nicht abgeschickt?"""
+    head = prompt[:40]
+    lines = [line for line in _screen(session).splitlines() if line.strip()]
+    return any(head in line for line in lines[-6:])
+
+
 def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
     """Ein Auftrag an den Cloud-Agent. Gibt nur Daten aus dem markierten Antwortblock zurück."""
     model = os.environ.get("SEARCH_RESEARCH_MODEL", "").strip() or "gemini-4-neon-medium"
@@ -142,10 +161,22 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
                 return reply
             time.sleep(2)
 
-        # 2. Auftrag eintippen und abschicken
+        # 2. Auftrag eintippen und abschicken. Prüfen, dass er wirklich abgeschickt ist:
+        #    Ein Hinweisfenster kann das Enter schlucken, dann stünde er ewig im Eingabefeld.
+        time.sleep(2)
+        _dismiss_popups(session)
         _tmux("send-keys", "-t", session, "-l", prompt)
         time.sleep(1)
-        _tmux("send-keys", "-t", session, "Enter")
+        for _ in range(SUBMIT_TRIES):
+            _dismiss_popups(session)
+            _tmux("send-keys", "-t", session, "Enter")
+            time.sleep(8)
+            if not _still_in_input(session, prompt):
+                break
+        else:
+            screen = _screen(session)
+            reply.error = "Auftrag liess sich nicht abschicken (steht nach 3 Versuchen noch im Eingabefeld)."
+            return reply
 
         # 3. Auf den vollständigen Antwortblock warten
         last, stable = None, 0
