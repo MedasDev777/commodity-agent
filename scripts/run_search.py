@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agy_bridge  # noqa: E402
 import search_api  # noqa: E402
 import usage  # noqa: E402
 from run_agent import PROBLEM_MESSAGES, classify_problem, preflight  # noqa: E402
@@ -76,6 +77,8 @@ def claude_env(run_id: str, settings: dict) -> dict:
         "SEARCH_RESEARCH_LIMIT": RESEARCH_LIMIT,
         "SEARCH_VERIFY_LIMIT": str(settings["daily_limit"] + VERIFY_EXTRA),
         "SEARCH_RESEARCH_MODEL": settings.get("research_model") or "gemini-4-neon-medium",
+        # Alle Antigravity-Aufträge des Laufs in einer Unterhaltung (eine Cloud-Umgebung)
+        "AGY_SESSION": f"agy-run-{run_id[:8]}",
     })
     if search_api.ENV.get("ANTHROPIC_API_KEY"):
         env["ANTHROPIC_API_KEY"] = search_api.ENV["ANTHROPIC_API_KEY"]
@@ -237,6 +240,8 @@ def do_run(config: dict) -> int:
         except Exception as report_err:
             log(f"Konnte den Fehler nicht melden: {report_err}")
         return 1
+    finally:
+        agy_bridge.close(f"agy-run-{run_id[:8]}")
 
 
 def main() -> int:

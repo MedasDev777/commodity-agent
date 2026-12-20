@@ -2,8 +2,9 @@
 
 Seit Antigravity 1.6.1 läuft der Cloud-Agent (--remote-agent) nicht mehr als
 Einmal-Befehl (--print). Dieser Bote öffnet ihn deshalb in einem unsichtbaren
-Terminalfenster (tmux), tippt den Auftrag ein, wartet auf die Antwort und liest
-nur den fest markierten Antwortblock. Danach wird das Fenster immer geschlossen.
+Terminalfenster (tmux), fügt den Auftrag ein, wartet auf die Antwort und liest
+nur den fest markierten Antwortblock. Mit AGY_SESSION laufen alle Aufträge eines
+Laufs in derselben Unterhaltung (siehe ask()).
 
 Standfest heisst hier:
   - Antworten zählen nur zwischen den Markern, jede Datenzeile ist ein JSON-Objekt.
@@ -41,7 +42,7 @@ TRUST_HINT = "Do you trust the contents of this project"
 DISMISS_HINT = "esc to dismiss"
 SUBMIT_TRIES = 3
 LIMIT_HINTS = ("quota exceeded", "limit reached", "rate limit", "resource exhausted", "usage limit")
-# Google erlaubt höchstens 5 laufende Cloud-Umgebungen. Jeder Auftrag hält seine danach an.
+# Google erlaubt höchstens 5 laufende Cloud-Umgebungen pro Konto, frei erst nach Leerlauf.
 ENV_LIMIT_HINT = "running environments"
 SEND_ERROR_HINT = "send message error"
 
@@ -173,43 +174,75 @@ def _wait_input_stable(session: str, timeout_s: int = 90) -> str | None:
     return last
 
 
+def _after_prompt(screen: str, prompt: str) -> str:
+    """Nur der Teil des Bildschirms nach dem eigenen Auftrag (in einer geteilten Unterhaltung)."""
+    head = prompt[:60]
+    lines = screen.splitlines()
+    hits = [i for i, line in enumerate(lines) if head in line]
+    return "\n".join(lines[hits[-1]:]) if hits else screen
+
+
+def _start_session(session: str, model: str, env: dict) -> str:
+    """Öffnet Antigravity in einem unsichtbaren Fenster. Gibt einen Fehlertext zurück oder ''."""
+    subprocess.run(["tmux", "new-session", "-d", "-s", session, "-x", str(WIDTH), "-y", str(HEIGHT),
+                    "-c", str(WORKDIR), f"{AGY} --remote-agent --model {model}"], check=True, env=env, capture_output=True)
+    started = time.time()
+    # Warten, bis Antigravity bereit ist. Unbekannte Fragen nie selbst beantworten.
+    while True:
+        screen = _screen(session)
+        if TRUST_HINT in screen:
+            return (f"Antigravity fragt, ob es dem Ordner {WORKDIR} vertrauen soll. Bitte einmal per SSH "
+                    f"als agent 'cd {WORKDIR}' und 'agy --remote-agent' starten und bestätigen.")
+        if READY_HINT in screen:
+            time.sleep(2)
+            return ""
+        if time.time() - started > START_TIMEOUT_S:
+            return "Antigravity ist nicht innerhalb von 90 Sekunden bereit geworden (Anmeldung abgelaufen?)."
+        time.sleep(2)
+
+
+def _session_exists(session: str) -> bool:
+    return subprocess.run(["tmux", "has-session", "-t", session], capture_output=True).returncode == 0
+
+
+def close(session: str | None = None) -> str:
+    """Beendet eine geteilte Unterhaltung: Fenster schliessen, Cloud-Umgebung anhalten."""
+    session = session or os.environ.get("AGY_SESSION", "")
+    if not session or not _session_exists(session):
+        return ""
+    _tmux("kill-session", "-t", session, check=False)
+    return _stop_newest_conversation({**os.environ, "AGY_CLI_DISABLE_AUTO_UPDATE": "1"})
+
+
 def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
-    """Ein Auftrag an den Cloud-Agent. Gibt nur Daten aus dem markierten Antwortblock zurück."""
+    """Ein Auftrag an den Cloud-Agent. Gibt nur Daten aus dem markierten Antwortblock zurück.
+
+    Ist AGY_SESSION gesetzt, laufen alle Aufträge nacheinander in derselben Unterhaltung
+    (eine einzige Cloud-Umgebung; Google erlaubt höchstens 5 gleichzeitig, und sie werden
+    erst nach längerem Leerlauf frei). Wer AGY_SESSION setzt, ruft am Ende close() auf.
+    Ohne AGY_SESSION: eigene Unterhaltung, danach sofort geschlossen.
+    """
     model = os.environ.get("SEARCH_RESEARCH_MODEL", "").strip() or "gemini-4-neon-medium"
     nonce = secrets.token_hex(3).upper()
     markers = (f"@@ANTWORT-{nonce}@@", f"@@ENDE-{nonce}@@")
     # Eine einzige Zeile: ein Zeilenumbruch würde den Auftrag vorzeitig abschicken
     prompt = re.sub(r"\s*\n\s*", " / ", f"{task.strip()}\n\n{protocol(markers)}")
-    session = f"agy-{nonce.lower()}"
+    shared = os.environ.get("AGY_SESSION", "").strip()
+    session = shared or f"agy-{nonce.lower()}"
     WORKDIR.mkdir(exist_ok=True)
     env = {**os.environ, "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
     started = time.time()
-    reply, screen, submitted = Reply(ok=False), "", False
+    reply, screen, healthy = Reply(ok=False), "", False
 
     try:
-        cmd = f"{AGY} --remote-agent --model {model}"
-        subprocess.run(["tmux", "new-session", "-d", "-s", session, "-x", str(WIDTH), "-y", str(HEIGHT),
-                        "-c", str(WORKDIR), cmd], check=True, env=env, capture_output=True)
-
-        # 1. Warten, bis Antigravity bereit ist. Unbekannte Fragen nie selbst beantworten.
-        while True:
-            screen = _screen(session)
-            if TRUST_HINT in screen:
-                reply.error = (f"Antigravity fragt, ob es dem Ordner {WORKDIR} vertrauen soll. Bitte einmal per SSH "
-                               f"als agent 'cd {WORKDIR}' und 'agy --remote-agent' starten und bestätigen.")
+        if not (shared and _session_exists(session)):
+            error = _start_session(session, model, env)
+            if error:
+                reply.error, screen = error, _screen(session)
                 return reply
-            if READY_HINT in screen:
-                break
-            if time.time() - started > START_TIMEOUT_S:
-                reply.error = "Antigravity ist nicht innerhalb von 90 Sekunden bereit geworden (Anmeldung abgelaufen?)."
-                return reply
-            time.sleep(2)
 
-        # 2. Auftrag eintippen und abschicken. Prüfen, dass er wirklich abgeschickt ist:
-        #    Ein Hinweisfenster kann das Enter schlucken, dann stünde er ewig im Eingabefeld.
-        #    Der Auftrag wird in einem Stück eingefügt (nicht Zeichen für Zeichen getippt), und
-        #    Enter kommt erst, wenn das Eingabefeld sich nicht mehr ändert.
-        time.sleep(2)
+        # Auftrag in einem Stück einfügen, Enter erst, wenn das Eingabefeld sich nicht mehr ändert.
+        # Prüfen, dass er wirklich abgeschickt ist: Ein Hinweisfenster kann das Enter schlucken.
         _dismiss_popups(session)
         buffer = f"buf-{nonce.lower()}"
         subprocess.run(["tmux", "load-buffer", "-b", buffer, "-"], input=prompt.encode(), check=True, capture_output=True)
@@ -224,26 +257,25 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
             time.sleep(8)
             if not _input_box(session):
                 break
-            if ENV_LIMIT_HINT in _screen(session).lower():
-                break
         else:
             screen = _screen(session)
             reply.error = "Auftrag liess sich nicht abschicken (steht nach 3 Versuchen noch im Eingabefeld)."
             return reply
-        submitted = True
 
-        # 3. Auf den vollständigen Antwortblock warten
+        # Auf den vollständigen Antwortblock warten. Nur was nach dem eigenen Auftrag steht, zählt.
         last, stable = None, 0
         while time.time() - started < timeout_s:
             time.sleep(POLL_S)
             screen = _screen(session)
-            lowered = screen.lower()
+            mine = _after_prompt(screen, prompt)
+            lowered = mine.lower()
             if ENV_LIMIT_HINT in lowered or SEND_ERROR_HINT in lowered:
                 reply.error = ("Antigravity nimmt keinen Auftrag an: Grenze von 5 laufenden Cloud-Umgebungen erreicht "
-                               "(oder Sendefehler). Läuft Antigravity gerade noch anderswo mit diesem Konto?")
+                               "(oder Sendefehler). Läuft Antigravity gerade noch anderswo mit diesem Konto? "
+                               "Die Umgebungen werden nach etwa 20 Minuten Leerlauf frei.")
                 return reply
             hit = next((h for h in LIMIT_HINTS if h in lowered), None)
-            parsed = _parse(screen, markers)
+            parsed = _parse(mine, markers)
             if parsed is None:
                 if hit and time.time() - started > 30:
                     reply.error = f"Antigravity meldet ein Limit ('{hit}'). Kontingent prüfen."
@@ -254,6 +286,7 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
             last = parsed
             if stable >= 1:
                 reply.ok, (reply.rows, reply.text) = True, parsed
+                healthy = True
                 return reply
         reply.error = f"Keine vollständige Antwort innerhalb von {timeout_s // 60} Minuten."
         return reply
@@ -261,8 +294,10 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
         reply.error = f"Antigravity konnte nicht gestartet werden: {err}"
         return reply
     finally:
-        _tmux("kill-session", "-t", session, check=False)
-        if submitted:
+        # Eigene Unterhaltung immer schliessen. Eine geteilte nur, wenn sie in unklarem Zustand ist
+        # (z. B. Zeitlimit, Agent arbeitet evtl. noch); der nächste Auftrag startet dann eine neue.
+        if not shared or not healthy:
+            _tmux("kill-session", "-t", session, check=False)
             reply.stop_status = _stop_newest_conversation(env)
         reply.seconds = int(time.time() - started)
         _log(label, prompt, screen, reply, model)

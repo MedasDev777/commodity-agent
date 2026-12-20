@@ -154,6 +154,8 @@ def agy_call(prompt: str, names: list[str], valid: set[str], label: str) -> dict
     reply = agy_bridge.ask(prompt, timeout_s=15 * 60, label=f"tiers {label}")
     if not reply.ok:
         log(f"   Antigravity {label}: kein Ergebnis ({reply.error})")
+        if "Cloud-Umgebungen" in reply.error:  # weitere Pakete hätten dasselbe Problem
+            raise RuntimeError(reply.error + " Nichts gespeichert, bitte später nochmals starten.")
         return {}
     rows = parse_rows(reply.rows, valid & set(names))
     log(f"   Antigravity {label}: {len(rows)} von {len(names)} Ländern in {reply.seconds} s")
@@ -239,7 +241,11 @@ def main() -> int:
         progress(f"Schritt 2 von 4: Antigravity bewertet unabhängig ({len(names)} Länder in Paketen zu {AGY_BATCH}).")
         agy: dict[str, dict] = {}
         batches = [names[i:i + AGY_BATCH] for i in range(0, len(names), AGY_BATCH)]
+        # Alle Pakete in derselben Antigravity-Unterhaltung: eine Cloud-Umgebung statt einer pro Paket
+        os.environ["AGY_SESSION"] = f"agy-tiers-{os.getpid()}"
         for n, batch in enumerate(batches, 1):
+            progress(f"Schritt 2 von 4: Antigravity bewertet unabhängig, Paket {n} von {len(batches)} "
+                     f"({len(agy)} Länder bisher).")
             agy.update(agy_rate(batch, settings, valid, f"Paket {n}/{len(batches)}"))
         missing = [c for c in names if c not in agy]
         if missing:  # ein einziger Nachversuch für fehlende Länder
@@ -294,6 +300,8 @@ def main() -> int:
         message = str(getattr(err, "code", None) or err) or type(err).__name__
         progress(f"Fehler: {message}"[:4000], "failed")
         return 1
+    finally:
+        agy_bridge.close()
 
 
 LOG_DIR = ROOT / "logs" / "search"
