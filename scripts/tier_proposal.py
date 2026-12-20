@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_bridge  # noqa: E402
 import search_api  # noqa: E402
+import usage  # noqa: E402
 from run_agent import PROBLEM_MESSAGES, classify_problem, preflight  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +38,7 @@ AGY_BATCH = 25              # Länder pro Antigravity-Auftrag
 PROPOSE_TURNS, PROPOSE_TIMEOUT_S = 150, 75 * 60
 DECIDE_TURNS, DECIDE_TIMEOUT_S = 60, 30 * 60
 DRY_RUN = "--dry-run" in sys.argv
+METER: usage.Meter | None = None
 
 
 def log(message: str) -> None:
@@ -44,6 +46,8 @@ def log(message: str) -> None:
 
 
 def progress(message: str, status: str = "running") -> None:
+    if status != "running" and METER:
+        message = f"{message} {METER.report()}"
     log(message)
     if not DRY_RUN:
         try:
@@ -88,6 +92,8 @@ def run_claude(prompt: str, settings: dict, turns: int, timeout_s: int, log_name
     except subprocess.TimeoutExpired:
         return f"Claude hat das Zeitlimit von {timeout_s // 60} Minuten überschritten."
     (LOG_DIR / f"{log_name}.json").write_text(proc.stdout, encoding="utf-8")
+    if METER:
+        METER.add_claude(usage.parse_claude_output(proc.stdout))
     (LOG_DIR / f"{log_name}.stderr").write_text(proc.stderr, encoding="utf-8")
     kind = classify_problem(f"{proc.stdout}\n{proc.stderr}") if proc.returncode != 0 else None
     return PROBLEM_MESSAGES[kind] if kind else None
@@ -191,7 +197,7 @@ def combine(country: str, c: dict | None, a: dict | None, final: dict | None) ->
 
 
 def main() -> int:
-    global LOG_DIR
+    global LOG_DIR, METER
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
@@ -209,6 +215,7 @@ def main() -> int:
         progress("Alle Länder haben schon eine Stufe.", "ok")
         return 0
     started = time.time()
+    METER = usage.Meter()
 
     try:
         progress(f"Start: {len(names)} Länder ohne Stufe. Schritt 1 von 4: Claude bewertet.")

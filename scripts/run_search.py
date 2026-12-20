@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import search_api  # noqa: E402
+import usage  # noqa: E402
 from run_agent import PROBLEM_MESSAGES, classify_problem, preflight  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -136,6 +137,7 @@ def search_country(run_id: str, country: str, remaining: int, settings: dict, lo
     except ValueError:
         output = {}
     result["num_turns"] = output.get("num_turns")
+    result["_output"] = output
     final = (output.get("result") or "").strip().splitlines()
     try:
         line = json.loads(final[-1]) if final else {}
@@ -164,6 +166,7 @@ def do_run(config: dict) -> int:
     log(f"Suchlauf {run_id} gestartet, Ziel {settings['daily_limit']} Firmen")
 
     summary: list[str] = []
+    meter = usage.Meter()
     try:
         problem = preflight(settings)
         if problem:
@@ -192,6 +195,7 @@ def do_run(config: dict) -> int:
             log(f"-- {name}, noch {status['remaining']} frei")
 
             result = search_country(run_id, name, status["remaining"], settings, log_dir)
+            meter.add_claude(result.pop("_output", {}))
             # Den Status „erschöpft“ setzt Claude selbst, mit Begründung. Hier nur „durchsucht“ vermerken.
             search_api.api("PATCH", "/countries", {"country": name, "searched": True})
             log(f"   {result}")
@@ -202,7 +206,7 @@ def do_run(config: dict) -> int:
                 message = PROBLEM_MESSAGES[result["problem"]]
                 event(run_id, "error", name, message)
                 search_api.api("PATCH", f"/runs/{run_id}", {"status": "failed", "error": message,
-                                                            "summary": " ".join(summary) or None})
+                                                            "summary": (" ".join(summary) + " " + meter.report())[:4000]})
                 return 1
             if result.get("timeout"):
                 event(run_id, "error", name, f"Zeitlimit von {settings['timeout_minutes']} Minuten für das Land erreicht.")
@@ -220,7 +224,7 @@ def do_run(config: dict) -> int:
         cancelled = final["cancel_requested"]
         search_api.api("PATCH", f"/runs/{run_id}", {
             "status": "cancelled" if cancelled else "ok",
-            "summary": (" ".join(summary) + (" Im CRM abgebrochen." if cancelled else ""))[:4000] or None,
+            "summary": (" ".join(summary) + (" Im CRM abgebrochen." if cancelled else "") + " " + meter.report())[:4000],
         })
         log(f"Suchlauf beendet: {final['found_count']} Firmen{' (abgebrochen)' if cancelled else ''}")
         return 0
@@ -229,7 +233,7 @@ def do_run(config: dict) -> int:
         log(f"FEHLER: {message}")
         try:
             search_api.api("PATCH", f"/runs/{run_id}", {"status": "failed", "error": message[:4000],
-                                                        "summary": " ".join(summary) or None})
+                                                        "summary": (" ".join(summary) + " " + meter.report())[:4000]})
         except Exception as report_err:
             log(f"Konnte den Fehler nicht melden: {report_err}")
         return 1
