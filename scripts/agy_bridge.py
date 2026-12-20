@@ -125,8 +125,12 @@ def _dismiss_popups(session: str) -> None:
 def _still_in_input(session: str, prompt: str) -> bool:
     """Steht der Auftrag noch unten im Eingabefeld, also nicht abgeschickt?"""
     head = prompt[:40]
-    lines = [line for line in _screen(session).splitlines() if line.strip()]
-    return any(head in line for line in lines[-6:])
+    lines = _screen(session).splitlines()
+    # Das Eingabefeld steht zwischen den letzten beiden Trennlinien; der Verlauf darüber zählt nicht
+    rules = [i for i, line in enumerate(lines) if "─" * 20 in line]
+    if len(rules) < 2:
+        return any(head in line for line in lines)
+    return any(head in line for line in lines[rules[-2] + 1:rules[-1]])
 
 
 def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
