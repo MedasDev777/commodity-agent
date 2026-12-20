@@ -1,0 +1,62 @@
+# Plan Firmensuche (Mechanismus 1), Stand 21.12.2026
+
+Ziel: präzise, belegte Abnehmerlisten für **jeden** Rohstoff, nicht auf Dolomit/Glas zugeschnitten.
+Grundsätze: amtliche Daten zuerst, KI danach. Wer findet, prüft nicht selbst. Alles mit Beleg und Datum.
+Kein Hin und Her zwischen den Agenten: feste Antwortformen, begrenzte Runden, mechanische Prüfungen entscheiden.
+
+CRM-Änderungen nur auf Branch `feat/company-search` (User mergt, führt Migrationen aus). Agent-Repo direkt auf main.
+
+## Erledigt
+- Clay-Import alle Firmengrössen (Aufteilung nach Grösse, dann Gründungsjahr), Statistik "Wie gut ist Clay?", found_by own/clay, Clay-Liste erst nach eigener Recherche
+- Statusanzeige für VPS-Aufträge (Stufen, Clay)
+- Antigravity-Brücke: Hinweisfenster, Einfügen in einem Stück, eine Unterhaltung pro Lauf (AGY_SESSION), Grenze 5 Cloud-Umgebungen
+- Stufen aller 198 Länder im Konsens (195 Konsens, 3 abgewogen)
+
+## A. Rohstoff-Profil (macht alles rohstoffunabhängig)
+1. Einstellungen pro CRM: Rohstoff, Qualität, Ursprung, Warencodes (HS), Abnehmerbranchen mit Branchencodes (NACE), Register-Tätigkeiten (EU ETS, EPA Subparts/NAICS), bekannte Abnehmer
+2. Vorschlag Claude und Antigravity unabhängig, nach festen Regeln
+3. Mechanische Prüfung (Skript): Codes existieren in amtlichen Listen; Probeabfragen liefern sinnvolle Mengen; bekannte Abnehmer und CRM-Firmen werden von den Filtern gefunden (Trefferquote)
+4. Was nur ein Agent vorschlägt, entscheidet die Prüfung, sonst "strittig" für den User. Keine Diskussionsrunden
+5. User bestätigt im CRM; erst dann Stufen und Suche
+6. Später: Ergänzungsvorschläge aus den Funden ("Branche X fehlt")
+
+## B. Datenquellen als Bausteine (Kandidat, Beleg, Datum)
+1. EU-Emissionshandel: union-registry-data.ec.europa.eu/api/data-download (operators_daily.csv.gz, verified_emissions_YYYY_en.xlsx). Aktiv = Emissionen im letzten gemeldeten Jahr, starker Einbruch = Warnsignal
+2. US-Register EPA GHGRP (Envirofacts): nach Subpart bzw. NAICS
+3. EU-Industrieregister EEA (NACE): später, war am 21.12. gestört
+4. UN Comtrade (nur Stufen): braucht Gratis-Schlüssel COMTRADE_API_KEY in der VPS-.env (User trägt selbst ein)
+5. Clay (besteht)
+6. KI-Recherche (siehe D)
+
+## C. Stufen neu berechnet
+Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), Seeweg ab Ursprung, Sanktionen. Agenten schreiben Begründung, prüfen nur Ausreisser. Von Hand gesetzte Stufen bleiben.
+
+## D. Suchlauf neu, pro Land
+1. Register-Kandidaten (wo erfasst): amtlicher Beleg = Schmelznachweis; Claude prüft Zuordnung, Website, Doppelte
+2. Claude sucht zuerst selbst, notiert Funde (Unabhängigkeit)
+3. Antigravity als Finder: alle Werke mit wörtlichem Zitat + Nachweis laufender Betrieb (<= ~2 Jahre), feste Form, 1–2 Aufträge pro Land
+4. Skript prüft Zitate mechanisch (Seite laden, Satz vorhanden?); sonst Claude; sonst höchstens "unsicher"
+5. Über Kreuz: Antigravity-Funde prüft Claude, nur-Claude-Funde prüft Antigravity
+6. Clay-Liste danach als Ergänzung
+7. Streit: eine Rückfrage an Antigravity, dann Claude entscheidet oder "unsicher"
+8. Eintrag mit Belegen und "gefunden von" (mehrfach möglich)
+
+## E. Statistik und Rückmeldung
+1. found_by erweitern: Register, Claude, Antigravity, Clay (Migration nötig)
+2. Bewertung "stimmt / falsch" im CRM
+3. Auswertung pro Quelle: Funde, Fehlerquote, nur-hier-gefunden
+
+## F. Später
+- Gemeinsames Antigravity-Budget/Priorität/Gleichzeitigkeit (5 Umgebungen, 5-Stunden-Fenster) für E-Mail-Agent, Personensuche, 2–3 CRMs
+- Weitere Länderregister
+
+## Reihenfolge
+A -> B1/B2 -> E1 -> D -> C -> E2/E3 -> B3 -> F
+
+## Offen beim User
+- Migration 20261220000000_add_search_found_by.sql ausgeführt?
+- Clay-Abfrage B speichern, "Clay-Liste holen" vor 31.12.
+- Comtrade-Schlüssel in VPS-.env
+- Sanktionsländer (Russland, Belarus, Iran) festlegen
+- PR fix/unknown-status-fallback mergen
+- Nach Merge: SEARCH_CRM_URL und VERCEL_PROTECTION_BYPASS aus VPS-.env entfernen
