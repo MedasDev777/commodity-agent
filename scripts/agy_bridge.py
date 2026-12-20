@@ -122,15 +122,26 @@ def _dismiss_popups(session: str) -> None:
         time.sleep(1.5)
 
 
-def _still_in_input(session: str, prompt: str) -> bool:
-    """Steht der Auftrag noch unten im Eingabefeld, also nicht abgeschickt?"""
-    head = prompt[:40]
+def _input_box(session: str) -> str | None:
+    """Inhalt des Eingabefelds (zwischen den letzten beiden Trennlinien), ohne Rahmen und Prompt-Zeichen."""
     lines = _screen(session).splitlines()
-    # Das Eingabefeld steht zwischen den letzten beiden Trennlinien; der Verlauf darüber zählt nicht
     rules = [i for i, line in enumerate(lines) if "─" * 20 in line]
     if len(rules) < 2:
-        return any(head in line for line in lines)
-    return any(head in line for line in lines[rules[-2] + 1:rules[-1]])
+        return None
+    text = " ".join(lines[rules[-2] + 1:rules[-1]])
+    return re.sub(r"[│┃>\s]+", " ", text).strip()
+
+
+def _wait_input_stable(session: str, timeout_s: int = 90) -> str | None:
+    """Wartet, bis der eingefügte Auftrag vollständig im Eingabefeld steht und sich nicht mehr ändert."""
+    last, until = None, time.time() + timeout_s
+    while time.time() < until:
+        time.sleep(2)
+        box = _input_box(session)
+        if box and box == last:
+            return box
+        last = box
+    return last
 
 
 def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
@@ -167,15 +178,22 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
 
         # 2. Auftrag eintippen und abschicken. Prüfen, dass er wirklich abgeschickt ist:
         #    Ein Hinweisfenster kann das Enter schlucken, dann stünde er ewig im Eingabefeld.
+        #    Der Auftrag wird in einem Stück eingefügt (nicht Zeichen für Zeichen getippt), und
+        #    Enter kommt erst, wenn das Eingabefeld sich nicht mehr ändert.
         time.sleep(2)
         _dismiss_popups(session)
-        _tmux("send-keys", "-t", session, "-l", prompt)
-        time.sleep(1)
+        buffer = f"buf-{nonce.lower()}"
+        subprocess.run(["tmux", "load-buffer", "-b", buffer, "-"], input=prompt.encode(), check=True, capture_output=True)
+        _tmux("paste-buffer", "-p", "-d", "-b", buffer, "-t", session)
+        if not _wait_input_stable(session):
+            screen = _screen(session)
+            reply.error = "Auftrag erschien nicht im Eingabefeld von Antigravity."
+            return reply
         for _ in range(SUBMIT_TRIES):
             _dismiss_popups(session)
             _tmux("send-keys", "-t", session, "Enter")
             time.sleep(8)
-            if not _still_in_input(session, prompt):
+            if not _input_box(session):
                 break
         else:
             screen = _screen(session)
