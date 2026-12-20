@@ -4,8 +4,9 @@
     python3 scripts/clay_import.py --country Bulgarien --dry-run
 
 Die Bedingung (clay_query) steht im CRM unter Firmensuche → Einstellungen; das Land
-setzt dieses Skript pro Abfrage dazu. Clay liefert höchstens 50 Treffer pro Suche.
-Sind es mehr, teilt das Skript das Land nach Firmengrösse auf.
+setzt dieses Skript pro Abfrage dazu, aufgeteilt nach Firmengrösse ab 51 Mitarbeitenden:
+Werke mit eigener Schmelze sind praktisch nie kleiner, und das Konto liefert höchstens
+50 Treffer pro Suche. Getestet an Bulgarien (20.12.2026): keine Grössenklasse abgeschnitten.
 
 Suchen kosten bei Clay keine Credits, aber Trefferkontingent. Das Skript hört auf,
 bevor weniger als 15 % des Kontingents übrig wären.
@@ -23,7 +24,8 @@ import search_api  # noqa: E402
 
 CLAY = str(Path.home() / ".local" / "bin" / "clay")
 PAGE = 50
-SIZES = ["1", "2-10", "11-50", "51-200", "201-500", "501-1,000", "1,001-5,000", "5,001-10,000", "10,001+"]
+# Firmengrössen, die abgefragt werden. Kleinere Betriebe (1–50) schmelzen praktisch nie selbst Glas.
+SIZES = ["51-200", "201-500", "501-1,000", "1,001-5,000", "5,001-10,000", "10,001+"]
 RESERVE = 0.15
 INTENT = "Build a per-country candidate list of glass manufacturers for a dolomite supplier"
 
@@ -78,17 +80,13 @@ def to_row(c: dict) -> dict:
 def import_country(country: str, clay_name: str, condition: str, dry_run: bool) -> tuple[int, bool]:
     """Gibt (Anzahl Firmen, abgeschnitten?) zurück."""
     base = f'locations.any(country_name = "{clay_name}") and ({condition})'
-    rows, more, quota = search(base)
-    check_quota(quota)
-    truncated = False
-    if more:
-        # Mehr als 50: nach Firmengrösse aufteilen
-        rows = []
-        for size in SIZES:
-            part, part_more, quota = search(f'{base} and company_size = "{size}"')
-            check_quota(quota)
-            rows += part
-            truncated = truncated or part_more
+    rows, truncated = [], False
+    # Immer pro Grössenklasse: höchstens 50 Treffer je Suche, leere Suchen kosten nichts
+    for size in SIZES:
+        part, part_more, quota = search(f'{base} and company_size = "{size}"')
+        check_quota(quota)
+        rows += part
+        truncated = truncated or part_more
     unique = {str(r.get("clay_company_id")): to_row(r) for r in rows if r.get("clay_company_id")}
     if unique and not dry_run:
         items = list(unique.values())
