@@ -15,9 +15,10 @@ Du suchst in **einem Land** neue Firmen, die zur Suchbeschreibung im CRM passen,
 
 | Befehl | Wofür |
 |---|---|
-| `python3 tools/search_crm.py context "<Land>"` | Suchbeschreibung, Firmen des Landes im CRM, Clay-Kandidaten, früher abgelehnte Firmen |
+| `python3 tools/search_crm.py context "<Land>"` | Suchbeschreibung, Firmen des Landes im CRM, früher abgelehnte Firmen, Anzahl Clay-Kandidaten |
+| `python3 tools/search_crm.py clay "<Land>"` | die Clay-Kandidaten des Landes. Erst nach der eigenen Recherche, sonst verweigert |
 | `python3 tools/search_crm.py log "<Land>" "<Text>"` | kurzer Protokolleintrag für das Team |
-| `python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url>] [--uncertain] [--clay-id <id>]` | passende Firma eintragen |
+| `python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url>] [--uncertain] [--clay-id <id>] --found-by own|clay` | passende Firma eintragen |
 | `python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<Grund>" [--website <url>] [--clay-id <id>]` | geprüfte, unpassende Firma festhalten |
 | `python3 tools/search_crm.py exhausted --country "<Land>" --reason "<was gesucht und geprüft wurde>"` | Land ist fertig |
 | `python3 tools/search_crm.py status` | freie Plätze, Abbruch |
@@ -31,12 +32,13 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
 ## Ablauf (der Algorithmus)
 
 1. **Kontext holen:** `context "<Land>"`. Lies die Suchbeschreibung genau: Sie legt fest, was passt und was nicht. Merke dir die Firmen, die schon im CRM sind, und die früher abgelehnten (`rejected_before`). Beide prüfst du nicht noch einmal.
-2. **Protokoll:** `log` mit einem Satz, was du vorhast, und wie viele Clay-Kandidaten es gibt.
+2. **Protokoll:** `log` mit einem Satz, was du vorhast, und wie viele Clay-Kandidaten es gibt (`clay_candidates_count`).
 3. **Eigene Recherche, unabhängig von Clay.** Clay ist lückenhaft: Grosse Werke fehlen dort oft, oder sie hängen an der Muttergesellschaft. Finde deshalb selbst die Werke im Land:
    - Websuche auf Englisch **und in der Landessprache** (z. B. „стъкларски завод“, „cam fabrikası“, „Glashütte“, „verrerie“, „vidriera“): Floatglas-, Behälterglas-, Glasfaser- und Glaswollwerke im Land.
    - Branchenquellen: nationale Glasverbände und ihre Mitgliederlisten, Glass Alliance Europe, FEVE (Behälterglas), Glass for Europe (Flachglas), Glass International, Glass Worldwide, Werkslisten der grossen Konzerne (Şişecam, Saint-Gobain, AGC, Guardian, NSG/Pilkington, Vitro, O-I, Verallia, Vetropack, Ardagh, BA Glass, Stoelzle, Gerresheimer, Knauf Insulation, URSA, Owens Corning, Isover).
    - **Antigravity** nutzt du für Seiten, die ohne Browser nicht laden, für Verbandsverzeichnisse, Kartendienste und Seiten in Landessprache. Gib ihm einen klaren, begrenzten Auftrag, z. B.: „Liste alle Werke in Bulgarien, die selbst Glas schmelzen (Floatglas, Behälterglas, Glasfaser, Glaswolle), mit Ort, Betreiber und Website. Quellen: Verband, Konzernseiten, Nachrichten.“ Prüfe seine Angaben trotzdem selbst.
-4. **Kandidatenliste:** eigene Funde plus die Clay-Kandidaten, ohne Firmen, die schon im CRM oder abgelehnt sind. Kleine Händler und offensichtlich Fremdes aus Clay kannst du knapp ablehnen. Grosse Werke prüfst du zuerst. Kurz `log`: wie viele Kandidaten, welche zuerst.
+   - **Ende der eigenen Recherche:** Schreib die Firmen, die du selbst gefunden hast (Name, Website, Ort, Quelle), in `notes/eigene-recherche-<Land>.md`. Sonderzeichen und Leerzeichen im Ländernamen durch `_` ersetzen, z. B. `notes/eigene-recherche-Bosnien_und_Herzegowina.md`. Diese Liste ist die Grundlage für `--found-by own`. Erst danach holst du die Clay-Liste.
+4. **Clay-Liste holen:** `clay "<Land>"`. **Kandidatenliste:** eigene Funde plus die Clay-Kandidaten, ohne Firmen, die schon im CRM oder abgelehnt sind. Kleine Händler und offensichtlich Fremdes aus Clay kannst du knapp ablehnen. Grosse Werke prüfst du zuerst. Kurz `log`: wie viele Kandidaten, welche zuerst.
 5. **Jeden Kandidaten selbst prüfen**, nach Handbook 2.6 der Firma:
    - Schmilzt **dieses Werk in diesem Land** selbst Glas aus Rohstoffen (Gemenge, Schmelzwanne/Ofen)? Belege: Werksseite, Produktionsbeschreibung, Kapazität in Tonnen pro Tag, Nachrichten zu Wannenreparatur oder neuer Wanne.
    - Nicht passend: reine Weiterverarbeiter (Härten, Laminieren, Isolierglas, Spiegel, Zuschnitt), Händler, Vertriebs- oder Dekorationstöchter ausländischer Hersteller, Keramik ohne Glasschmelze.
@@ -54,6 +56,7 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
 
    - **Begründung** (`--reason`) auf Deutsch, 2–4 Sätze: welches Werk, wo, welche Glasart, woran du die eigene Schmelze erkennst (z. B. „Floatlinie mit 600 t/Tag laut Website“). Nur Belegtes. Das CRM hängt das Ergebnis der Gegenprüfung und den Clay-Abgleich selbst an.
    - `--website`: offizielle Website, dieselbe wie bei der Gegenprüfung. `--source`: die Seiten, die du selbst geöffnet hast und die die Schmelze belegen. Bei Clay-Kandidaten `--clay-id`.
+   - `--found-by` (für die Statistik, wie gut Clay ist, ehrlich angeben): `own`, wenn deine eigene Recherche aus Schritt 3 die Firma gefunden hat, auch wenn sie zusätzlich auf der Clay-Liste steht. `clay`, wenn du sie nur über die Clay-Liste kennst. Deshalb: Notiere dir nach Schritt 3 in `notes/` die Firmen aus deiner eigenen Recherche, **bevor** du die Clay-Kandidaten anschaust.
    - **Passt nicht:** `reject` mit einem Satz Grund, bei Clay-Kandidaten mit `--clay-id`.
    - **Gesprächsregeln mit Antigravity:** Argumentieren ist erlaubt, aber begrenzt. Pro Firma gibt es genau eine Gegenprüfung und höchstens einen Einwand. Ein Einwand enthält nur Fakten mit Quell-URLs, die du selbst geöffnet hast, in 2–4 Sätzen, z. B. „Die Werksseite https://… nennt eine Floatlinie mit 600 t/Tag in Targovishte.“ Keine Wiederholungen, kein Drängen. Ein Einwand lohnt sich nur bei `contradicted` oder `unclear`, wenn du konkrete Belege hast, die die Gegenprüfung offenbar nicht gesehen hat. Sonst nimm das Ergebnis, wie es ist.
    - Antwortet `add` mit `duplicate`: Die Firma ist schon im CRM, weiter zur nächsten. Mit `verification_not_confirmed`: nicht als passend eintragen, siehe Tabelle.

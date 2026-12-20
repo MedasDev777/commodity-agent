@@ -6,6 +6,7 @@
       "Edit(./notes/**)",
       "Write(./notes/**)",
       "Bash(python3 tools/search_crm.py context:*)",
+      "Bash(python3 tools/search_crm.py clay:*)",
       "Bash(python3 tools/search_crm.py status)",
       "Bash(python3 tools/search_crm.py log:*)",
       "Bash(python3 tools/search_crm.py add:*)",

@@ -6,7 +6,7 @@
         Wie viele Firmen dieser Lauf noch eintragen darf, und ob er abgebrochen wurde
     python3 tools/search_crm.py log "<Land>" "<was du gerade tust>"
         Kurzer Eintrag ins Protokoll, damit das Team sieht, wie du arbeitest
-    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] [--clay-id <id>]
+    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] [--clay-id <id>] --found-by own|clay
         Passende Firma mit Status „Recherchiert“ eintragen (das CRM prüft selbst auf Doppelte)
     python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<warum nicht>" [--website <url>] [--clay-id <id>]
         Geprüfte, aber unpassende Firma festhalten, damit sie nicht wieder geprüft wird
@@ -47,7 +47,28 @@ def cmd_context(country: str) -> None:
     _, cfg = search_api.request("GET", "/config")
     data["search_description"] = (cfg.get("settings") or {}).get("description")
     data["origin"] = (cfg.get("settings") or {}).get("origin")
+    # Die Clay-Kandidaten gibt es erst nach der eigenen Recherche (Befehl clay), damit
+    # messbar bleibt, was Claude selbst findet und was nur Clay kennt.
+    data["clay_candidates_count"] = len(data.pop("clay_candidates", None) or [])
     print(json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def own_notes(country: str) -> Path:
+    safe = "".join(ch if ch.isalnum() else "_" for ch in country)
+    return Path(os.environ.get("SEARCH_WORKDIR", ".")) / "notes" / f"eigene-recherche-{safe}.md"
+
+
+def cmd_clay(country: str) -> None:
+    notes = own_notes(country)
+    if not notes.exists() or notes.stat().st_size < 20:
+        print(json.dumps({"error": "own_research_missing",
+                          "hint": f"Zuerst die Firmen aus deiner eigenen Recherche in {notes.relative_to(notes.parent.parent)} festhalten."},
+                         ensure_ascii=False))
+        sys.exit(1)
+    status, data = search_api.request("GET", "/countries", query={"country": country})
+    if status != 200:
+        out(status, data)
+    print(json.dumps({"clay_candidates": data.get("clay_candidates") or []}, ensure_ascii=False, indent=1))
 
 
 def cmd_status() -> None:
@@ -71,6 +92,7 @@ def cmd_add(args: argparse.Namespace) -> None:
         "sources": args.source,
         "uncertain": args.uncertain,
         "clay_company_id": args.clay_id,
+        "found_by": args.found_by,
     }
     status, data = search_api.request("POST", "/companies", body)
     out(status, data)
@@ -109,6 +131,8 @@ def main() -> None:
 
     p = sub.add_parser("context")
     p.add_argument("country")
+    p = sub.add_parser("clay")
+    p.add_argument("country")
     sub.add_parser("status")
     p = sub.add_parser("log")
     p.add_argument("country")
@@ -121,6 +145,7 @@ def main() -> None:
     p.add_argument("--source", action="append", required=True)
     p.add_argument("--uncertain", action="store_true")
     p.add_argument("--clay-id")
+    p.add_argument("--found-by", choices=["own", "clay"], required=True)
     p = sub.add_parser("reject")
     p.add_argument("--country", required=True)
     p.add_argument("--name", required=True)
@@ -134,6 +159,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.cmd == "context":
         cmd_context(args.country)
+    elif args.cmd == "clay":
+        cmd_clay(args.country)
     elif args.cmd == "status":
         cmd_status()
     elif args.cmd == "log":
