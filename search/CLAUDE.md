@@ -23,6 +23,7 @@ Du suchst in **einem Land** neue Firmen, die zur Suchbeschreibung im CRM passen,
 | `python3 tools/search_crm.py status` | freie Plätze, Abbruch |
 | `python3 tools/research.py "<Auftrag>"` | Antigravity: Recherche mit echtem Browser (höchstens 4 pro Land, dauert 1–5 Minuten) |
 | `python3 tools/research.py verify --country "<Land>" --name "<Firma>" --website <url>` | Antigravity: **unabhängige Gegenprüfung** einer Firma. Meldet das Ergebnis selbst ans CRM |
+| `python3 tools/research.py verify --country "<Land>" --name "<Firma>" --website <url> --objection "<Einwand>"` | **ein einziger Einwand** pro Firma gegen das Ergebnis der Gegenprüfung. Antigravity entscheidet danach endgültig |
 | WebSearch, WebFetch | eigene Websuche und Seitenabruf |
 
 Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarien“).
@@ -48,12 +49,13 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
    |---|---|---|
    | passt | `confirmed` | `add` (passend) |
    | passt | `unclear` | `add --uncertain`, Begründung nennt, was fehlt |
-   | passt | `contradicted` | Widerspruch klären: Quellen der Gegenprüfung selbst öffnen. Hat sie recht: `reject`. Bleibt es offen: `add --uncertain` mit beiden Sichtweisen |
+   | passt | `contradicted` | Quellen der Gegenprüfung selbst öffnen. Hat sie recht: `reject`. Hast du belegte Gegenargumente: **ein** Einwand (siehe unten). Danach gilt das neue Ergebnis der Gegenprüfung, nach dieser Tabelle. Bleibt es `contradicted` oder `unclear`: `reject` oder `add --uncertain` mit beiden Sichtweisen |
    | unsicher (Borosilikat, widersprüchliche Angaben) | egal | `add --uncertain` mit Begründung |
 
    - **Begründung** (`--reason`) auf Deutsch, 2–4 Sätze: welches Werk, wo, welche Glasart, woran du die eigene Schmelze erkennst (z. B. „Floatlinie mit 600 t/Tag laut Website“). Nur Belegtes. Das CRM hängt das Ergebnis der Gegenprüfung und den Clay-Abgleich selbst an.
    - `--website`: offizielle Website, dieselbe wie bei der Gegenprüfung. `--source`: die Seiten, die du selbst geöffnet hast und die die Schmelze belegen. Bei Clay-Kandidaten `--clay-id`.
    - **Passt nicht:** `reject` mit einem Satz Grund, bei Clay-Kandidaten mit `--clay-id`.
+   - **Gesprächsregeln mit Antigravity:** Argumentieren ist erlaubt, aber begrenzt. Pro Firma gibt es genau eine Gegenprüfung und höchstens einen Einwand. Ein Einwand enthält nur Fakten mit Quell-URLs, die du selbst geöffnet hast, in 2–4 Sätzen, z. B. „Die Werksseite https://… nennt eine Floatlinie mit 600 t/Tag in Targovishte.“ Keine Wiederholungen, kein Drängen. Ein Einwand lohnt sich nur bei `contradicted` oder `unclear`, wenn du konkrete Belege hast, die die Gegenprüfung offenbar nicht gesehen hat. Sonst nimm das Ergebnis, wie es ist.
    - Antwortet `add` mit `duplicate`: Die Firma ist schon im CRM, weiter zur nächsten. Mit `verification_not_confirmed`: nicht als passend eintragen, siehe Tabelle.
    - Antwortet ein Befehl mit `run_cancelled` oder `run_not_running`: sofort aufhören.
    - Ist das Limit der Gegenprüfungen erreicht (`verify_limit_reached`), trägst du nichts mehr ein und hörst auf.

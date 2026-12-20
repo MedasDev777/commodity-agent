@@ -20,7 +20,7 @@ Du bewertest Länder für die Firmensuche eines Rohstofflieferanten: In welcher 
 
 ## Ablauf bei „Abwägung“
 
-Für strittige Länder (deine Stufe und die von Antigravity liegen 2 oder mehr auseinander) steht in `notes/disputed.json` je Land deine Stufe mit Begründung und die von Antigravity mit Begründung.
+Für Länder, die strittig bleiben, steht in `notes/disputed.json` je Land deine Stufe mit Begründung und die von Antigravity. Deine Stufe und die von Antigravity liegen dort 2 oder mehr auseinander. Antigravity hat deine Begründung schon gesehen und einmal Stellung genommen (`"rebuttal": true`). Seine Begründung ist also seine endgültige Antwort auf deine Argumente.
 
 1. Prüfe pro Land höchstens 2 Quellen nach, wenn die Begründungen sich in Fakten widersprechen.
 2. Entscheide **einmal** und endgültig. Übernimm die Stufe, die besser belegt ist, oder eine dazwischen. Es gibt keine weitere Runde.
