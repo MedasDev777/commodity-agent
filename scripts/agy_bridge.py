@@ -41,6 +41,9 @@ TRUST_HINT = "Do you trust the contents of this project"
 DISMISS_HINT = "esc to dismiss"
 SUBMIT_TRIES = 3
 LIMIT_HINTS = ("quota exceeded", "limit reached", "rate limit", "resource exhausted", "usage limit")
+# Google erlaubt höchstens 5 laufende Cloud-Umgebungen. Jeder Auftrag hält seine danach an.
+ENV_LIMIT_HINT = "running environments"
+SEND_ERROR_HINT = "send message error"
 
 
 @dataclass
@@ -50,6 +53,7 @@ class Reply:
     text: str = ""                                   # freier Text im Antwortblock (ohne JSON-Zeilen)
     error: str = ""
     seconds: int = 0
+    stop_status: str = ""                            # Ergebnis des Anhaltens der Cloud-Umgebung
 
 
 def protocol(markers: tuple[str, str]) -> str:
@@ -108,7 +112,7 @@ def _log(label: str, prompt: str, screen: str, reply: Reply, model: str) -> None
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     (log_dir / f"agy-{stamp}.json").write_text(json.dumps({
         "label": label, "model": model, "ok": reply.ok, "error": reply.error, "seconds": reply.seconds,
-        "rows": reply.rows, "text": reply.text, "prompt": prompt, "screen": screen[-200000:],
+        "stop_status": reply.stop_status, "rows": reply.rows, "text": reply.text, "prompt": prompt, "screen": screen[-200000:],
         "run_id": os.environ.get("SEARCH_RUN_ID"),
     }, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -120,6 +124,31 @@ def _dismiss_popups(session: str) -> None:
             return
         _tmux("send-keys", "-t", session, "Escape")
         time.sleep(1.5)
+
+
+def _stop_newest_conversation(env: dict) -> str:
+    """Hält die Cloud-Umgebung der neusten Unterhaltung an (Agent View, Taste s).
+
+    Aufträge laufen nacheinander, die neuste Unterhaltung ist also die eigene. Anhalten
+    löscht nichts, die Unterhaltung bleibt in Antigravity lesbar.
+    """
+    session = f"agy-stop-{secrets.token_hex(2)}"
+    try:
+        subprocess.run(["tmux", "new-session", "-d", "-s", session, "-x", "200", "-y", "30", "-c", str(WORKDIR),
+                        f"{AGY} --remote-agent agentview"], check=True, env=env, capture_output=True)
+        for _ in range(15):
+            time.sleep(2)
+            if "Agent View" in _screen(session):
+                break
+        _tmux("send-keys", "-t", session, "j")
+        time.sleep(2)
+        _tmux("send-keys", "-t", session, "s")
+        time.sleep(4)
+        return _screen(session).strip().splitlines()[-1].strip() if _screen(session).strip() else ""
+    except (OSError, subprocess.CalledProcessError, RuntimeError) as err:
+        return f"Anhalten fehlgeschlagen: {err}"
+    finally:
+        _tmux("kill-session", "-t", session, check=False)
 
 
 def _input_box(session: str) -> str | None:
@@ -155,7 +184,7 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
     WORKDIR.mkdir(exist_ok=True)
     env = {**os.environ, "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
     started = time.time()
-    reply, screen = Reply(ok=False), ""
+    reply, screen, submitted = Reply(ok=False), "", False
 
     try:
         cmd = f"{AGY} --remote-agent --model {model}"
@@ -195,10 +224,13 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
             time.sleep(8)
             if not _input_box(session):
                 break
+            if ENV_LIMIT_HINT in _screen(session).lower():
+                break
         else:
             screen = _screen(session)
             reply.error = "Auftrag liess sich nicht abschicken (steht nach 3 Versuchen noch im Eingabefeld)."
             return reply
+        submitted = True
 
         # 3. Auf den vollständigen Antwortblock warten
         last, stable = None, 0
@@ -206,6 +238,10 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
             time.sleep(POLL_S)
             screen = _screen(session)
             lowered = screen.lower()
+            if ENV_LIMIT_HINT in lowered or SEND_ERROR_HINT in lowered:
+                reply.error = ("Antigravity nimmt keinen Auftrag an: Grenze von 5 laufenden Cloud-Umgebungen erreicht "
+                               "(oder Sendefehler). Läuft Antigravity gerade noch anderswo mit diesem Konto?")
+                return reply
             hit = next((h for h in LIMIT_HINTS if h in lowered), None)
             parsed = _parse(screen, markers)
             if parsed is None:
@@ -225,8 +261,10 @@ def ask(task: str, timeout_s: int = 600, label: str = "") -> Reply:
         reply.error = f"Antigravity konnte nicht gestartet werden: {err}"
         return reply
     finally:
-        reply.seconds = int(time.time() - started)
         _tmux("kill-session", "-t", session, check=False)
+        if submitted:
+            reply.stop_status = _stop_newest_conversation(env)
+        reply.seconds = int(time.time() - started)
         _log(label, prompt, screen, reply, model)
 
 
