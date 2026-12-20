@@ -4,15 +4,21 @@
     python3 scripts/clay_import.py --country Bulgarien --dry-run
 
 Die Bedingung (clay_query) steht im CRM unter Firmensuche → Einstellungen; das Land
-setzt dieses Skript pro Abfrage dazu, aufgeteilt nach Firmengrösse ab 51 Mitarbeitenden:
-Werke mit eigener Schmelze sind praktisch nie kleiner, und das Konto liefert höchstens
-50 Treffer pro Suche. Getestet an Bulgarien (20.12.2026): keine Grössenklasse abgeschnitten.
+setzt dieses Skript pro Abfrage dazu. Es holt ALLE Firmen, jeder Grösse.
+
+Das Konto liefert höchstens 50 Treffer pro Suche. Darum teilt das Skript jede Suche
+mit mehr Treffern weiter auf, bis jede Teilsuche unter 50 bleibt:
+  1. nach Firmengrösse (alle Klassen und "ohne Angabe")
+  2. nach Gründungsjahr (Zeiträume und "ohne Angabe"), Zeiträume werden halbiert
+     bis hinunter auf ein einzelnes Jahr
+Nur was dann noch über 50 liegt, wird abgeschnitten und als unvollständig gemeldet.
 
 Suchen kosten bei Clay keine Credits, aber Trefferkontingent. Das Skript hört auf,
 bevor weniger als 15 % des Kontingents übrig wären.
 """
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -24,8 +30,8 @@ import search_api  # noqa: E402
 
 CLAY = str(Path.home() / ".local" / "bin" / "clay")
 PAGE = 50
-# Firmengrössen, die abgefragt werden. Kleinere Betriebe (1–50) schmelzen praktisch nie selbst Glas.
-SIZES = ["51-200", "201-500", "501-1,000", "1,001-5,000", "5,001-10,000", "10,001+"]
+SIZES = ["1", "2-10", "11-50", "51-200", "201-500", "501-1,000", "1,001-5,000", "5,001-10,000", "10,001+"]
+YEAR_RANGES = [(1000, 1949), (1950, 1979), (1980, 1999), (2000, 2009), (2010, 2014), (2015, 2019), (2020, 2100)]
 RESERVE = 0.15
 INTENT = "Build a per-country candidate list of glass manufacturers for a dolomite supplier"
 
@@ -77,22 +83,57 @@ def to_row(c: dict) -> dict:
     }
 
 
+def fetch_all(where: str, level: int = 0) -> tuple[list[dict], list[str]]:
+    """Holt alle Treffer einer Bedingung. Teilt auf, solange eine Suche mehr als 50 hat.
+
+    Gibt (Treffer, abgeschnittene Teilsuchen) zurück. level 0 = noch nicht aufgeteilt,
+    1 = nach Grösse aufgeteilt, 2 = nach Gründungsjahr aufgeteilt.
+    """
+    rows, more, quota = search(where)
+    check_quota(quota)
+    if not more:
+        return rows, []
+    parts: list[str]
+    if level == 0:
+        parts = [f'{where} and company_size = "{size}"' for size in SIZES] + [f"{where} and company_size is_null"]
+    elif level == 1:
+        parts = [f"{where} and year_founded >= {a} and year_founded <= {b}" for a, b in YEAR_RANGES]
+        parts.append(f"{where} and year_founded is_null")
+    else:
+        match = re.search(r"year_founded >= (\d+) and year_founded <= (\d+)$", where)
+        if not match or match.group(1) == match.group(2):
+            return rows, [where]  # nicht weiter teilbar: abgeschnitten
+        a, b = int(match.group(1)), int(match.group(2))
+        mid = (a + b) // 2
+        stem = where[:match.start()]
+        parts = [f"{stem}year_founded >= {a} and year_founded <= {mid}",
+                 f"{stem}year_founded >= {mid + 1} and year_founded <= {b}"]
+    all_rows, cut = list(rows), []
+    for part in parts:
+        part_rows, part_cut = fetch_all(part, min(level + 1, 2))
+        all_rows += part_rows
+        cut += part_cut
+    return all_rows, cut
+
+
 def import_country(country: str, clay_name: str, condition: str, dry_run: bool) -> tuple[int, bool]:
     """Gibt (Anzahl Firmen, abgeschnitten?) zurück."""
+    # Gleich nach Grösse aufgeteilt beginnen: spart die erste Suche, die bei grossen Ländern
+    # 50 Treffer kostet und danach ohnehin aufgeteilt würde. Leere Suchen kosten nichts.
     base = f'locations.any(country_name = "{clay_name}") and ({condition})'
-    rows, truncated = [], False
-    # Immer pro Grössenklasse: höchstens 50 Treffer je Suche, leere Suchen kosten nichts
-    for size in SIZES:
-        part, part_more, quota = search(f'{base} and company_size = "{size}"')
-        check_quota(quota)
-        rows += part
-        truncated = truncated or part_more
+    rows, cut = [], []
+    for part in [f'{base} and company_size = "{size}"' for size in SIZES] + [f"{base} and company_size is_null"]:
+        part_rows, part_cut = fetch_all(part, level=1)
+        rows += part_rows
+        cut += part_cut
+    for where in cut:
+        log(f"   abgeschnitten (über 50 trotz Aufteilung): {where[-120:]}")
     unique = {str(r.get("clay_company_id")): to_row(r) for r in rows if r.get("clay_company_id")}
     if unique and not dry_run:
         items = list(unique.values())
         for i in range(0, len(items), 500):
             search_api.api("POST", "/clay", {"country": country, "rows": items[i:i + 500]})
-    return len(unique), truncated
+    return len(unique), bool(cut)
 
 
 def main() -> int:
@@ -141,7 +182,7 @@ def main() -> int:
 
     message = f"{total} Firmen aus {len(countries)} Ländern abgefragt."
     if truncated:
-        message += f" Mehr als 50 pro Grössenklasse, daher unvollständig: {', '.join(truncated)}."
+        message += f" Trotz Aufteilung mehr als 50 in einer Teilsuche, daher unvollständig: {', '.join(truncated)}."
     log(message)
     if not dry_run:
         search_api.api("PATCH", "/clay", {"status": "ok", "message": message[:2000]})
