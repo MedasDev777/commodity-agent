@@ -33,10 +33,10 @@ REGISTRY_COUNTRY = {
 }
 COVERED_COUNTRIES = sorted(set(REGISTRY_COUNTRY.values()))
 
-# Tätigkeitscodes vor 2013 (1–9) gegenüber den heutigen (20–47): eine Anlage mit altem Code
-# gilt auch für die heutigen Codes, die darin aufgegangen sind.
+# Tätigkeitscodes vor 2013 (1–9) gegenüber den heutigen (20–47). Mineralwolle, Gips, Aluminium,
+# Chemie usw. kamen erst 2013 dazu und haben keinen alten Code.
 OLD_TO_NEW = {"1": {"20"}, "2": {"21"}, "3": {"22"}, "4": {"23"}, "5": {"24", "25"}, "6": {"29", "30"},
-              "7": {"31", "33"}, "8": {"32", "33"}, "9": {"35", "36"}}
+              "7": {"31"}, "8": {"32"}, "9": {"35", "36"}}
 
 
 def _get(url: str, timeout: int = 180) -> bytes:
@@ -117,7 +117,7 @@ def judge(emissions: dict[int, float]) -> tuple[bool | None, str]:
     """In Betrieb? Massgebend ist das letzte gemeldete Jahr (das neuste Jahr fehlt oft noch)."""
     reported = {y: v for y, v in emissions.items() if v is not None}
     if not reported:
-        return None, "keine geprüften Emissionen gemeldet"
+        return False, "nie geprüfte Emissionen gemeldet (seit 2008)"
     last = max(reported)
     if reported[last] <= 0:
         return False, f"{last}: keine Emissionen"
