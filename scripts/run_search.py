@@ -254,9 +254,11 @@ def main() -> int:
         nxt = next((c["country"] for c in config["countries"] if c["status"] != "exhausted"), None)
         log(f"Dry run: Lauf angefordert={config['run_requested']}, läuft={config['running']}, "
             f"Clay angefordert={config['clay_requested']}, Stufen angefordert={config.get('tiers_requested')}, "
+            f"Profil angefordert={config.get('profile_requested')}, "
             f"nächstes Land={nxt}")
         return 0
-    if not (config["clay_requested"] or config["run_requested"] or config.get("tiers_requested")):
+    if not (config["clay_requested"] or config["run_requested"] or config.get("tiers_requested")
+            or config.get("profile_requested")):
         return 0  # Normalfall: nichts zu tun, kein Protokoll
     if not acquire_lock():
         log("Ein anderer Such- oder Clay-Lauf ist lokal noch aktiv (.search.lock).")
@@ -265,9 +267,12 @@ def main() -> int:
     try:
         subprocess.run(["git", "pull", "--ff-only", "-q"], cwd=ROOT, capture_output=True)
         code = 0
+        if config.get("profile_requested"):
+            log("Rohstoff-Profil angefordert")
+            code = subprocess.run([sys.executable, str(ROOT / "scripts" / "profile_proposal.py")], cwd=ROOT).returncode
         if config["clay_requested"]:
             log("Clay-Import angefordert")
-            code = subprocess.run([sys.executable, str(ROOT / "scripts" / "clay_import.py")], cwd=ROOT).returncode
+            code = subprocess.run([sys.executable, str(ROOT / "scripts" / "clay_import.py")], cwd=ROOT).returncode or code
         if config.get("tiers_requested"):
             log("Stufenvorschlag angefordert")
             code = subprocess.run([sys.executable, str(ROOT / "scripts" / "tier_proposal.py")], cwd=ROOT).returncode or code
