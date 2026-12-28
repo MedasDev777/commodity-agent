@@ -23,7 +23,7 @@ CRM-Änderungen nur auf Branch `feat/company-search` (User mergt, führt Migrati
 ## B. Datenquellen als Bausteine (Kandidat, Beleg, Datum)
 1. EU-Emissionshandel: union-registry-data.ec.europa.eu/api/data-download (operators_daily.csv.gz, verified_emissions_YYYY_en.xlsx). Aktiv = Emissionen im letzten gemeldeten Jahr, starker Einbruch = Warnsignal
 2. US-Register EPA GHGRP (Envirofacts): nach Subpart bzw. NAICS
-3. EU-Industrieregister EEA (NACE): später, war am 21.12. gestört
+3. EU-Industrieregister EEA (NACE): **offen, nicht vergessen.** Seit mindestens 21.12.2026 gestört ("Temporary disruption", HTTP 503), am 28.12. weiterhin. Bei jeder Arbeit an der Firmensuche neu prüfen: `curl -s -o /dev/null -w "%{http_code}" "https://discodata.eea.europa.eu/sql?query=SELECT%20TOP%201%20*%20FROM%20%5BIED%5D.%5Blatest%5D.%5BProductionFacility%5D"` (200 = wieder da). Ergänzt EU ETS um kleinere Anlagen und Branchen ohne Emissionshandel
 4. UN Comtrade (nur Stufen): braucht Gratis-Schlüssel COMTRADE_API_KEY in der VPS-.env (User trägt selbst ein)
 5. Clay (besteht)
 6. KI-Recherche (siehe D)
