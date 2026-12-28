@@ -31,7 +31,9 @@ REGISTRY_COUNTRY = {
     "PL": "Polen", "PT": "Portugal", "RO": "Rumänien", "SE": "Schweden", "SI": "Slowenien", "SK": "Slowakei",
     "GB": "Vereinigtes Königreich", "XI": "Vereinigtes Königreich",
 }
-COVERED_COUNTRIES = sorted(set(REGISTRY_COUNTRY.values()))
+# Das Vereinigte Königreich ist seit 2021 im eigenen UK-ETS; hier stehen nur Altdaten bis 2020
+# (und Nordirland nur für Strom). Es gilt deshalb als nicht abgedeckt.
+COVERED_COUNTRIES = sorted(set(REGISTRY_COUNTRY.values()) - {"Vereinigtes Königreich"})
 
 # Tätigkeitscodes vor 2013 (1–9) gegenüber den heutigen (20–47). Mineralwolle, Gips, Aluminium,
 # Chemie usw. kamen erst 2013 dazu und haben keinen alten Code.

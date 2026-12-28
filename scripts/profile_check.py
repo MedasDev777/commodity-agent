@@ -93,9 +93,26 @@ def load_lists() -> dict:
 
 # ---------- Probeabfragen ----------
 
+# Comtrade nutzt teils neuere Ländernamen als Clay bzw. das CRM.
+REPORTER_ALIASES = {"turkey": "turkiye", "czech republic": "czechia", "usa": "united states of america",
+                    "united states": "united states of america", "russia": "russian federation",
+                    "south korea": "rep. of korea", "korea": "rep. of korea", "vietnam": "viet nam",
+                    "uk": "united kingdom",
+                    "ivory coast": "cote d'ivoire", "moldova": "rep. of moldova", "tanzania": "united rep. of tanzania",
+                    "bolivia": "bolivia (plurinational state of)", "laos": "lao people's dem. rep."}
+
+
+def _plain(text: str) -> str:
+    return unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower().strip()
+
+
 def origin_reporter(origin_english: str) -> int | None:
+    wanted = _plain(origin_english)
+    wanted = REPORTER_ALIASES.get(wanted, wanted)
     for r in _cached_json("reporters.json", REPORTERS_URL)["results"]:
-        if r.get("text", "").lower() == origin_english.lower():
+        names = {_plain(r.get(k, "")) for k in ("text", "reporterDesc", "reporterNote")}
+        isos = {_plain(r.get("reporterCodeIsoAlpha2", "")), _plain(r.get("reporterCodeIsoAlpha3", ""))}
+        if not r.get("isGroup") and (wanted in names or wanted in isos):
             return int(r["id"])
     return None
 
@@ -197,7 +214,9 @@ def check(codes: list[dict], references: list[dict], origin_english: str = "") -
     covered = set(eu_ets.COVERED_COUNTRIES) | set(epa.COVERED_COUNTRIES)
     by_country: dict[str, list[str]] = {}
     for c in register_hits:
-        by_country.setdefault(c.country, []).extend([c.name, c.company])
+        # Anlage, Betreiber und Ort zusammen: "Verallia - Wirges" steht im Register als
+        # Anlage "… Wirges" des Betreibers "Verallia Deutschland AG".
+        by_country.setdefault(c.country, []).append(" ".join(filter(None, [c.name, c.company, c.city])))
     recall = {"total": 0, "found": 0, "found_names": [], "missing": [], "not_covered": 0}
     seen = set()
     for ref in references:
