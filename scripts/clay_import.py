@@ -150,6 +150,8 @@ def main() -> int:
         return 1
 
     countries = [c for c in config["countries"] if c["clay_name"] and (not only or c["country"] == only)]
+    # Wichtige Länder zuerst: reicht das Kontingent nicht für alle, fehlen nur die unwichtigen.
+    countries.sort(key=lambda c: (c.get("tier") or 9, c["country"]))
     if not dry_run:
         search_api.api("PATCH", "/clay", {"status": "running", "message": f"0 von {len(countries)} Ländern"})
 
