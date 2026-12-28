@@ -17,8 +17,10 @@ Suchen kosten bei Clay keine Credits, aber Trefferkontingent. Das Skript hört a
 bevor weniger als 15 % des Kontingents übrig wären.
 """
 
+import hashlib
 import json
 import re
+import unicodedata
 import subprocess
 import sys
 import time
@@ -36,8 +38,31 @@ RESERVE = 0.15
 INTENT = "Build a per-country candidate list of glass manufacturers for a dolomite supplier"
 
 
+PROGRESS = Path(__file__).resolve().parent.parent / "data" / "clay-progress.json"
+RETRY_CODES = ("network_timeout", "network_error", "server_error", "rate_limited")
+RETRY_WAITS = [15, 60, 180]
+
+
 class QuotaLow(Exception):
     pass
+
+
+def load_progress(query_hash: str) -> set[str]:
+    """Länder, die mit genau dieser Abfrage schon geholt wurden (spart Kontingent bei Neustart)."""
+    try:
+        data = json.loads(PROGRESS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return set(data.get("done", [])) if data.get("query") == query_hash else set()
+
+
+def save_progress(query_hash: str, done: set[str]) -> None:
+    PROGRESS.parent.mkdir(exist_ok=True)
+    PROGRESS.write_text(json.dumps({"query": query_hash, "done": sorted(done)}, ensure_ascii=False), encoding="utf-8")
+
+
+def sort_name(country: str) -> str:
+    return unicodedata.normalize("NFKD", country).encode("ascii", "ignore").decode().lower()
 
 
 def log(message: str) -> None:
@@ -45,6 +70,19 @@ def log(message: str) -> None:
 
 
 def clay(*args: str) -> dict:
+    """Ruft die Clay-CLI auf; kurze Netz- oder Serverfehler werden bis zu dreimal wiederholt."""
+    for wait in RETRY_WAITS + [None]:
+        try:
+            return _clay_once(*args)
+        except RuntimeError as err:
+            if wait is None or not str(err).startswith(RETRY_CODES):
+                raise
+            log(f"   Clay-Fehler, neuer Versuch in {wait} s: {str(err)[:120]}")
+            time.sleep(wait)
+    raise RuntimeError("unreachable")
+
+
+def _clay_once(*args: str) -> dict:
     proc = subprocess.run([CLAY, *args, "--intent", INTENT], capture_output=True, text=True, encoding="utf-8",
                           stdin=subprocess.DEVNULL, timeout=180)
     if proc.returncode != 0:
@@ -62,7 +100,12 @@ def search(where: str) -> tuple[list[dict], bool, dict | None]:
     return result.get("data") or [], bool(result.get("hasMore")), result.get("periodQuota")
 
 
+LAST_QUOTA: dict = {}
+
+
 def check_quota(quota: dict | None) -> None:
+    if quota:
+        LAST_QUOTA.update(quota)
     if quota and quota.get("limit"):
         if quota["remaining"] - PAGE < quota["limit"] * RESERVE:
             raise QuotaLow(f"Clay-Kontingent fast aufgebraucht: {quota['remaining']} von {quota['limit']} übrig, "
@@ -151,20 +194,31 @@ def main() -> int:
 
     countries = [c for c in config["countries"] if c["clay_name"] and (not only or c["country"] == only)]
     # Wichtige Länder zuerst: reicht das Kontingent nicht für alle, fehlen nur die unwichtigen.
-    countries.sort(key=lambda c: (c.get("tier") or 9, c["country"]))
+    countries.sort(key=lambda c: (c.get("tier") or 9, sort_name(c["country"])))
+    query_hash = hashlib.sha256(condition.encode("utf-8")).hexdigest()[:16]
+    already = load_progress(query_hash)
+    if already:
+        log(f"{len(already)} Länder wurden mit dieser Abfrage schon geholt und werden übersprungen.")
     if not dry_run:
         search_api.api("PATCH", "/clay", {"status": "running", "message": f"0 von {len(countries)} Ländern"})
 
     total, truncated, done = 0, [], 0
     try:
         for c in countries:
+            if c["country"] in already:
+                done += 1
+                continue
             count, cut = import_country(c["country"], c["clay_name"], condition, dry_run)
             total += count
             done += 1
+            if not dry_run:
+                already.add(c["country"])
+                save_progress(query_hash, already)
             if cut:
                 truncated.append(c["country"])
             if count:
-                log(f"{c['country']}: {count}{' (abgeschnitten)' if cut else ''}")
+                left = f", Kontingent übrig {LAST_QUOTA['remaining']}" if LAST_QUOTA else ""
+                log(f"{c['country']}: {count}{' (abgeschnitten)' if cut else ''}{left}")
             if not dry_run and done % 10 == 0:
                 search_api.api("PATCH", "/clay", {"status": "running",
                                                   "message": f"{done} von {len(countries)} Ländern, {total} Firmen"})
