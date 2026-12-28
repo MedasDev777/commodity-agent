@@ -94,8 +94,8 @@ def load_lists() -> dict:
 # ---------- Probeabfragen ----------
 
 # Comtrade nutzt teils neuere Ländernamen als Clay bzw. das CRM.
-REPORTER_ALIASES = {"turkey": "turkiye", "czech republic": "czechia", "usa": "united states of america",
-                    "united states": "united states of america", "russia": "russian federation",
+REPORTER_ALIASES = {"turkey": "turkiye", "czech republic": "czechia", "united states of america": "usa",
+                    "united states": "usa", "russia": "russian federation",
                     "south korea": "rep. of korea", "korea": "rep. of korea", "vietnam": "viet nam",
                     "uk": "united kingdom",
                     "ivory coast": "cote d'ivoire", "moldova": "rep. of moldova", "tanzania": "united rep. of tanzania",
