@@ -108,10 +108,10 @@ def cmd_sources(country: str) -> None:
                           "hint": f"Zuerst die Firmen aus deiner eigenen Recherche in {notes.relative_to(notes.parent.parent)} festhalten."},
                          ensure_ascii=False))
         sys.exit(1)
-    register = [{k: r.get(k) for k in ("id", "operator", "installation", "city", "activity", "emissions", "warning", "in_crm")}
+    register = [{k: r.get(k) for k in ("id", "operator", "installation", "city", "activity", "emissions", "warning", "in_crm", "crm_hint")}
                 for r in source_rows("register", country)]
     agy = [{k: r.get(k) for k in ("id", "name", "city", "website", "industry", "evidence_url", "quote", "quote_verified",
-                                  "operating", "in_crm")}
+                                  "operating", "in_crm", "crm_hint")}
            for r in source_rows("antigravity", country)]
     print(json.dumps({"register": register, "antigravity": agy}, ensure_ascii=False, indent=1))
 

@@ -63,6 +63,54 @@ def plain(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# ---------- Abgleich mit dem CRM ----------
+
+_COUNTRY_TOKENS: set[str] | None = None
+
+
+def country_tokens() -> set[str]:
+    """Wörter aus Ländernamen (Bulgaria, Deutschland, Kingdom …): sagen nichts über die Firma."""
+    global _COUNTRY_TOKENS
+    if _COUNTRY_TOKENS is None:
+        names = list(eu_ets.REGISTRY_COUNTRY.values())
+        try:
+            names += [r.get("text", "") for r in profile_check._cached_json("reporters.json", profile_check.REPORTERS_URL)["results"]]
+        except Exception:
+            pass
+        _COUNTRY_TOKENS = {t for n in names for t in profile_check.tokens(n)}
+    return _COUNTRY_TOKENS
+
+
+def mark_in_crm(rows: list[dict], texts: list[str], cities: list[str], crm_companies: list[dict]) -> None:
+    """Setzt in_crm (sicher dasselbe Werk) bzw. crm_hint (Firma im CRM, Werk unklar).
+
+    CRM-Namen haben oft die Form "Firma - Werk/Ort" ("Verallia - Wirges") oder "Firma - Konzern"
+    ("Trakya Glass Bulgaria EAD - Sisecam"). Der erste Teil muss passen; der Zusatz wählt das Werk,
+    wenn er einen Ort nennt. Passt der Name auf mehrere Werke und nennt keinen Ort, ist das Werk unklar.
+    """
+    noise = country_tokens()
+    tokens = [profile_check.tokens(t) for t in texts]
+    city_tokens = [profile_check.distinct(c) - noise for c in cities]
+    for row in rows:
+        row["in_crm"], row["crm_hint"] = None, None
+    for company in crm_companies:
+        parts = [p for p in company["name"].split(" - ") if p.strip()]
+        main = profile_check.distinct(parts[0]) - noise if parts else set()
+        if not main:
+            continue
+        extra = set().union(*(profile_check.distinct(p) for p in parts[1:])) - noise if parts[1:] else set()
+        hits = [i for i, t in enumerate(tokens) if main <= t]
+        if not hits:
+            continue
+        by_place = [i for i in hits if extra & (city_tokens[i] | tokens[i])] if extra else []
+        chosen = by_place or (hits if len(hits) == 1 else [])
+        for i in chosen:
+            rows[i]["in_crm"] = rows[i]["in_crm"] or company["name"]
+        if not chosen:
+            for i in hits:
+                rows[i]["crm_hint"] = rows[i]["crm_hint"] or f"Firma im CRM als „{company['name']}“, Werk nicht angegeben"
+
+
 # ---------- Register ----------
 
 def enabled_codes(profile: dict, kind: str) -> list[str]:
@@ -98,9 +146,8 @@ def register_candidates(country: str, profile: dict, crm_companies: list[dict]) 
     rows = sorted(plants.values(), key=lambda p: (p["operator"].lower(), p["city"].lower()))
     for i, row in enumerate(rows, 1):
         row["id"] = f"R{i}"
-        text = " ".join([row["installation"], row["operator"], row["city"]])
-        match = next((c for c in crm_companies if profile_check.matches(c["name"], [text])), None)
-        row["in_crm"] = match["name"] if match else None
+    mark_in_crm(rows, [" ".join([r["installation"], r["operator"], r["city"], r["address"]]) for r in rows],
+                [r["city"] for r in rows], crm_companies)
     return rows
 
 
@@ -163,8 +210,7 @@ def antigravity_candidates(country: str, profile: dict, settings: dict, crm_comp
         })
     for i, row in enumerate(rows, 1):
         row["id"] = f"A{i}"
-        match = next((c for c in crm_companies if profile_check.matches(c["name"], [f"{row['name']} {row['city']}"])), None)
-        row["in_crm"] = match["name"] if match else None
+    mark_in_crm(rows, [f"{r['name']} {r['city']}" for r in rows], [r["city"] for r in rows], crm_companies)
     ok = sum(1 for r in rows if r["quote_verified"])
     return rows, f"Antigravity: {len(rows)} Werke gefunden, bei {ok} das Zitat auf der Seite wiedergefunden ({reply.seconds} s)."
 
@@ -223,7 +269,7 @@ def main() -> int:
             for r in json.loads(path.read_text(encoding="utf-8")):
                 if kind == "register":
                     print(f"{r['id']:>4} {r['operator']} | {r['installation']} | {r['city']} | {r['emissions']} | "
-                          f"{'im CRM: ' + r['in_crm'] if r['in_crm'] else 'NEU'}")
+                          f"{'im CRM: ' + r['in_crm'] if r['in_crm'] else r.get('crm_hint') or 'NEU'}")
                 else:
                     print(f"{r['id']:>4} {r['name']} | {r['city']} | Zitat {'OK' if r['quote_verified'] else r['quote_verified']} | "
                           f"{'im CRM: ' + r['in_crm'] if r['in_crm'] else 'NEU'}")
