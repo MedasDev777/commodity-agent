@@ -81,6 +81,11 @@ def country_tokens() -> set[str]:
     return _COUNTRY_TOKENS
 
 
+# Füllwörter in Ortsnamen ("San Polo di Piave", "Lohr am Main"): wählen kein Werk aus
+PLACE_STOP = set("""del della delle dei degli von vom zum zur sur sul sulla san sankt saint sainte santa santo sant
+les los las aan bei unter ober nad pod""".split())
+
+
 def name_tokens(text: str) -> set[str]:
     """Wörter eines Namens; Abkürzungen aus Einzelbuchstaben zählen als ein Wort ("O-I" = "oi")."""
     words = re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower())
@@ -112,7 +117,8 @@ def mark_in_crm(rows: list[dict], texts: list[str], cities: list[str], crm_compa
         main = {t for t in name_tokens(parts[0]) if len(t) >= 2} - profile_check.GENERIC - noise if parts else set()
         if not main:
             continue
-        extra = set().union(*(profile_check.distinct(p) for p in parts[1:])) - noise if parts[1:] else set()
+        extra = {t for t in set().union(*(profile_check.distinct(p) for p in parts[1:])) if len(t) >= 3} - noise - PLACE_STOP \
+            if parts[1:] else set()
         hits = [i for i, t in enumerate(tokens) if main <= t]
         if not hits:
             continue
