@@ -81,6 +81,20 @@ def country_tokens() -> set[str]:
     return _COUNTRY_TOKENS
 
 
+def name_tokens(text: str) -> set[str]:
+    """Wörter eines Namens; Abkürzungen aus Einzelbuchstaben zählen als ein Wort ("O-I" = "oi")."""
+    words = re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower())
+    out, run = set(profile_check.tokens(text)), ""
+    for w in words + [""]:
+        if len(w) == 1:
+            run += w
+            continue
+        if len(run) >= 2:
+            out.add(run)
+        run = ""
+    return out
+
+
 def mark_in_crm(rows: list[dict], texts: list[str], cities: list[str], crm_companies: list[dict]) -> None:
     """Setzt in_crm (sicher dasselbe Werk) bzw. crm_hint (Firma im CRM, Werk unklar).
 
@@ -89,13 +103,13 @@ def mark_in_crm(rows: list[dict], texts: list[str], cities: list[str], crm_compa
     wenn er einen Ort nennt. Passt der Name auf mehrere Werke und nennt keinen Ort, ist das Werk unklar.
     """
     noise = country_tokens()
-    tokens = [profile_check.tokens(t) for t in texts]
+    tokens = [name_tokens(t) for t in texts]
     city_tokens = [profile_check.distinct(c) - noise for c in cities]
     for row in rows:
         row["in_crm"], row["crm_hint"] = None, None
     for company in crm_companies:
         parts = [p for p in company["name"].split(" - ") if p.strip()]
-        main = profile_check.distinct(parts[0]) - noise if parts else set()
+        main = {t for t in name_tokens(parts[0]) if len(t) >= 2} - profile_check.GENERIC - noise if parts else set()
         if not main:
             continue
         extra = set().union(*(profile_check.distinct(p) for p in parts[1:])) - noise if parts[1:] else set()
