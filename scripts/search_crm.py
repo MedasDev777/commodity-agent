@@ -1,14 +1,14 @@
 """Werkzeug des Such-Agents für das CRM. Die Lauf-ID setzt run_search.py (SEARCH_RUN_ID).
 
     python3 tools/search_crm.py context "<Land>"
-        Suchbeschreibung, Firmen im CRM, Clay-Kandidaten und früher abgelehnte Firmen des Landes
+        Suchbeschreibung, Firmen im CRM und früher abgelehnte Firmen des Landes
     python3 tools/search_crm.py status
         Wie viele Firmen dieser Lauf noch eintragen darf, und ob er abgebrochen wurde
     python3 tools/search_crm.py log "<Land>" "<was du gerade tust>"
         Kurzer Eintrag ins Protokoll, damit das Team sieht, wie du arbeitest
-    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] [--clay-id <id>] --found-by own|clay
+    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] [--register-id R<n>] [--agy-ref A<n>] --found-by own|register|antigravity
         Passende Firma mit Status „Recherchiert“ eintragen (das CRM prüft selbst auf Doppelte)
-    python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<warum nicht>" [--website <url>] [--clay-id <id>]
+    python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<warum nicht>" [--website <url>] [--register-id R<n>] [--agy-ref A<n>]
         Geprüfte, aber unpassende Firma festhalten, damit sie nicht wieder geprüft wird
     python3 tools/search_crm.py exhausted --country "<Land>" --reason "<was gesucht und geprüft wurde>"
         Land als erschöpft markieren: Es gibt dort keine weiteren passenden Firmen
@@ -47,28 +47,12 @@ def cmd_context(country: str) -> None:
     _, cfg = search_api.request("GET", "/config")
     data["search_description"] = (cfg.get("settings") or {}).get("description")
     data["origin"] = (cfg.get("settings") or {}).get("origin")
-    # Die Clay-Kandidaten gibt es erst nach der eigenen Recherche (Befehl clay), damit
-    # messbar bleibt, was Claude selbst findet und was nur Clay kennt.
-    data["clay_candidates_count"] = len(data.pop("clay_candidates", None) or [])
     print(json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def own_notes(country: str) -> Path:
     safe = "".join(ch if ch.isalnum() else "_" for ch in country)
     return Path(os.environ.get("SEARCH_WORKDIR", ".")) / "notes" / f"eigene-recherche-{safe}.md"
-
-
-def cmd_clay(country: str) -> None:
-    notes = own_notes(country)
-    if not notes.exists() or notes.stat().st_size < 20:
-        print(json.dumps({"error": "own_research_missing",
-                          "hint": f"Zuerst die Firmen aus deiner eigenen Recherche in {notes.relative_to(notes.parent.parent)} festhalten."},
-                         ensure_ascii=False))
-        sys.exit(1)
-    status, data = search_api.request("GET", "/countries", query={"country": country})
-    if status != 200:
-        out(status, data)
-    print(json.dumps({"clay_candidates": data.get("clay_candidates") or []}, ensure_ascii=False, indent=1))
 
 
 def cmd_status() -> None:
@@ -101,7 +85,7 @@ def source_row(kind: str, country: str, ref: str) -> dict:
 
 
 def cmd_sources(country: str) -> None:
-    """Register- und Antigravity-Liste des Landes. Erst nach der eigenen Recherche, wie bei Clay."""
+    """Register- und Antigravity-Liste des Landes. Erst nach der eigenen Recherche, damit messbar bleibt, was Claude selbst findet."""
     notes = own_notes(country)
     if not notes.exists() or notes.stat().st_size < 20:
         print(json.dumps({"error": "own_research_missing",
@@ -142,7 +126,6 @@ def cmd_add(args: argparse.Namespace) -> None:
         "reason": args.reason,
         "sources": args.source,
         "uncertain": args.uncertain,
-        "clay_company_id": args.clay_id,
         "found_by": found_by,
         "evidence": evidence_for(args),
     }
@@ -159,9 +142,6 @@ def cmd_reject(args: argparse.Namespace) -> None:
         "website": args.website,
         "message": f"{args.reason} [{'Register' if args.register_id else 'Antigravity'} {ref}]" if ref else args.reason,
     })
-    if status == 201 and args.clay_id:
-        search_api.request("POST", "/clay/verdict",
-                           {"clay_company_id": args.clay_id, "verdict": "no_fit", "note": args.reason[:2000]})
     out(status, data)
 
 
@@ -184,8 +164,6 @@ def main() -> None:
 
     p = sub.add_parser("context")
     p.add_argument("country")
-    p = sub.add_parser("clay")
-    p.add_argument("country")
     p = sub.add_parser("sources")
     p.add_argument("country")
     sub.add_parser("status")
@@ -199,17 +177,15 @@ def main() -> None:
     p.add_argument("--reason", required=True)
     p.add_argument("--source", action="append", required=True)
     p.add_argument("--uncertain", action="store_true")
-    p.add_argument("--clay-id")
     p.add_argument("--register-id", help="R-Nummer aus sources: Werk aus dem amtlichen Register")
     p.add_argument("--agy-ref", help="A-Nummer aus sources: von Antigravity gefunden")
-    p.add_argument("--found-by", choices=["own", "clay", "register", "antigravity"],
+    p.add_argument("--found-by", choices=["own", "register", "antigravity"],
                    help="Wer die Firma zuerst gefunden hat; ohne Angabe register bzw. antigravity aus der Nummer")
     p = sub.add_parser("reject")
     p.add_argument("--country", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--reason", required=True)
     p.add_argument("--website")
-    p.add_argument("--clay-id")
     p.add_argument("--register-id")
     p.add_argument("--agy-ref")
     p = sub.add_parser("exhausted")
@@ -219,8 +195,6 @@ def main() -> None:
     args = parser.parse_args()
     if args.cmd == "context":
         cmd_context(args.country)
-    elif args.cmd == "clay":
-        cmd_clay(args.country)
     elif args.cmd == "sources":
         cmd_sources(args.country)
     elif args.cmd == "status":

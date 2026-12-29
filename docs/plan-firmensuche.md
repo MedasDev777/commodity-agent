@@ -7,8 +7,10 @@ Kein Hin und Her zwischen den Agenten: feste Antwortformen, begrenzte Runden, me
 CRM-Änderungen nur auf Branch `feat/company-search` (User mergt, führt Migrationen aus). Agent-Repo direkt auf main.
 
 ## Erledigt
-- Clay-Import alle Firmengrössen (Aufteilung nach Grösse, dann Gründungsjahr), Statistik "Wie gut ist Clay?", found_by own/clay, Clay-Liste erst nach eigener Recherche
-- Statusanzeige für VPS-Aufträge (Stufen, Clay)
+- Clay am 29.12.2026 komplett entfernt (User-Entscheid: Trial-Grenze 50 Treffer, zu ungenau). Quellen jetzt: eigene Recherche, Register, Antigravity
+- Statusanzeige für VPS-Aufträge (Stufen, Profil)
+- Kontingent-Wächter: Stopp bei ≤ 5 % Rest (Claude und Antigravity), Anzeige im CRM
+- Antigravity-Länderliste 30 Tage wiederverwendet
 - Antigravity-Brücke: Hinweisfenster, Einfügen in einem Stück, eine Unterhaltung pro Lauf (AGY_SESSION), Grenze 5 Cloud-Umgebungen
 - Stufen aller 198 Länder im Konsens (195 Konsens, 3 abgewogen)
 
@@ -25,8 +27,7 @@ CRM-Änderungen nur auf Branch `feat/company-search` (User mergt, führt Migrati
 2. US-Register EPA GHGRP (Envirofacts): nach Subpart bzw. NAICS
 3. EU-Industrieregister EEA (NACE): **offen, nicht vergessen.** Seit mindestens 21.12.2026 gestört ("Temporary disruption", HTTP 503), am 28.12. weiterhin. Bei jeder Arbeit an der Firmensuche neu prüfen: `curl -s -o /dev/null -w "%{http_code}" "https://discodata.eea.europa.eu/sql?query=SELECT%20TOP%201%20*%20FROM%20%5BIED%5D.%5Blatest%5D.%5BProductionFacility%5D"` (200 = wieder da). Ergänzt EU ETS um kleinere Anlagen und Branchen ohne Emissionshandel
 4. UN Comtrade (nur Stufen): braucht Gratis-Schlüssel COMTRADE_API_KEY in der VPS-.env (User trägt selbst ein)
-5. Clay (besteht)
-6. KI-Recherche (siehe D)
+5. KI-Recherche (siehe D)
 
 ## C. Stufen neu berechnet
 Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), Seeweg ab Ursprung, Sanktionen. Agenten schreiben Begründung, prüfen nur Ausreisser. Von Hand gesetzte Stufen bleiben.
@@ -37,12 +38,11 @@ Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), See
 3. Antigravity als Finder: alle Werke mit wörtlichem Zitat + Nachweis laufender Betrieb (<= ~2 Jahre), feste Form, 1–2 Aufträge pro Land
 4. Skript prüft Zitate mechanisch (Seite laden, Satz vorhanden?); sonst Claude; sonst höchstens "unsicher"
 5. Über Kreuz: Antigravity-Funde prüft Claude, nur-Claude-Funde prüft Antigravity
-6. Clay-Liste danach als Ergänzung
-7. Streit: eine Rückfrage an Antigravity, dann Claude entscheidet oder "unsicher"
-8. Eintrag mit Belegen und "gefunden von" (mehrfach möglich)
+6. Streit: eine Rückfrage an Antigravity, dann Claude entscheidet oder "unsicher"
+7. Eintrag mit Belegen und "gefunden von" (mehrfach möglich)
 
 ## E. Statistik und Rückmeldung
-1. found_by erweitern: Register, Claude, Antigravity, Clay (Migration nötig)
+1. found_by erweitern: Register, Claude, Antigravity (erledigt)
 2. Bewertung "stimmt / falsch" im CRM
 3. Auswertung pro Quelle: Funde, Fehlerquote, nur-hier-gefunden
 
@@ -56,9 +56,7 @@ Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), See
 A -> B1/B2 -> E1 -> D -> C -> E2/E3 -> B3 -> F
 
 ## Offen beim User
-- Migration 20261220000000_add_search_found_by.sql ausgeführt?
-- Clay-Abfrage B speichern, "Clay-Liste holen" vor 31.12.
-- Comtrade-Schlüssel in VPS-.env
+- Migration 20261229020000_remove_clay.sql ausführen
 - Sanktionsländer (Russland, Belarus, Iran) festlegen
 - PR fix/unknown-status-fallback mergen
 - Nach Merge: SEARCH_CRM_URL und VERCEL_PROTECTION_BYPASS aus VPS-.env entfernen
