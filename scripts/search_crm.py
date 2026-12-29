@@ -82,7 +82,58 @@ def cmd_log(country: str, message: str) -> None:
     out(status, data)
 
 
+def source_rows(kind: str, country: str) -> list[dict]:
+    safe = "".join(ch if ch.isalnum() else "_" for ch in country)
+    path = Path(os.environ.get("SEARCH_WORKDIR", ".")) / "sources" / f"{kind}-{safe}.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def source_row(kind: str, country: str, ref: str) -> dict:
+    row = next((r for r in source_rows(kind, country) if r.get("id") == ref), None)
+    if not row:
+        print(json.dumps({"error": "unknown_source_ref", "hint": f"{ref} steht nicht in der Liste von sources \"{country}\"."},
+                         ensure_ascii=False))
+        sys.exit(1)
+    return row
+
+
+def cmd_sources(country: str) -> None:
+    """Register- und Antigravity-Liste des Landes. Erst nach der eigenen Recherche, wie bei Clay."""
+    notes = own_notes(country)
+    if not notes.exists() or notes.stat().st_size < 20:
+        print(json.dumps({"error": "own_research_missing",
+                          "hint": f"Zuerst die Firmen aus deiner eigenen Recherche in {notes.relative_to(notes.parent.parent)} festhalten."},
+                         ensure_ascii=False))
+        sys.exit(1)
+    register = [{k: r.get(k) for k in ("id", "operator", "installation", "city", "activity", "emissions", "warning", "in_crm")}
+                for r in source_rows("register", country)]
+    agy = [{k: r.get(k) for k in ("id", "name", "city", "website", "industry", "evidence_url", "quote", "quote_verified",
+                                  "operating", "in_crm")}
+           for r in source_rows("antigravity", country)]
+    print(json.dumps({"register": register, "antigravity": agy}, ensure_ascii=False, indent=1))
+
+
+def evidence_for(args: argparse.Namespace) -> dict | None:
+    if args.register_id:
+        r = source_row("register", args.country, args.register_id)
+        return {"kind": "register", "register": r["register"], "id": r["register_key"], "installation": r["installation"],
+                "operator": r["operator"], "city": r["city"], "activity": r["activity"], "emissions": r["emissions"],
+                "url": r["url"]}
+    if args.agy_ref:
+        r = source_row("antigravity", args.country, args.agy_ref)
+        return {"kind": "antigravity", "quote": r["quote"] or "(kein Zitat)", "url": r["evidence_url"],
+                "quote_verified": bool(r["quote_verified"]), "operating": r.get("operating") or None}
+    return None
+
+
 def cmd_add(args: argparse.Namespace) -> None:
+    found_by = args.found_by or ("register" if args.register_id else "antigravity" if args.agy_ref else None)
+    if not found_by:
+        print(json.dumps({"error": "found_by_required"}, ensure_ascii=False))
+        sys.exit(1)
     body = {
         "run_id": need_run(),
         "country": args.country,
@@ -92,19 +143,21 @@ def cmd_add(args: argparse.Namespace) -> None:
         "sources": args.source,
         "uncertain": args.uncertain,
         "clay_company_id": args.clay_id,
-        "found_by": args.found_by,
+        "found_by": found_by,
+        "evidence": evidence_for(args),
     }
     status, data = search_api.request("POST", "/companies", body)
     out(status, data)
 
 
 def cmd_reject(args: argparse.Namespace) -> None:
+    ref = args.register_id or args.agy_ref
     status, data = search_api.request("POST", f"/runs/{need_run()}/events", {
         "kind": "rejected",
         "country": args.country,
         "company_name": args.name,
         "website": args.website,
-        "message": args.reason,
+        "message": f"{args.reason} [{'Register' if args.register_id else 'Antigravity'} {ref}]" if ref else args.reason,
     })
     if status == 201 and args.clay_id:
         search_api.request("POST", "/clay/verdict",
@@ -133,6 +186,8 @@ def main() -> None:
     p.add_argument("country")
     p = sub.add_parser("clay")
     p.add_argument("country")
+    p = sub.add_parser("sources")
+    p.add_argument("country")
     sub.add_parser("status")
     p = sub.add_parser("log")
     p.add_argument("country")
@@ -145,13 +200,18 @@ def main() -> None:
     p.add_argument("--source", action="append", required=True)
     p.add_argument("--uncertain", action="store_true")
     p.add_argument("--clay-id")
-    p.add_argument("--found-by", choices=["own", "clay"], required=True)
+    p.add_argument("--register-id", help="R-Nummer aus sources: Werk aus dem amtlichen Register")
+    p.add_argument("--agy-ref", help="A-Nummer aus sources: von Antigravity gefunden")
+    p.add_argument("--found-by", choices=["own", "clay", "register", "antigravity"],
+                   help="Wer die Firma zuerst gefunden hat; ohne Angabe register bzw. antigravity aus der Nummer")
     p = sub.add_parser("reject")
     p.add_argument("--country", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--reason", required=True)
     p.add_argument("--website")
     p.add_argument("--clay-id")
+    p.add_argument("--register-id")
+    p.add_argument("--agy-ref")
     p = sub.add_parser("exhausted")
     p.add_argument("--country", required=True)
     p.add_argument("--reason", required=True)
@@ -161,6 +221,8 @@ def main() -> None:
         cmd_context(args.country)
     elif args.cmd == "clay":
         cmd_clay(args.country)
+    elif args.cmd == "sources":
+        cmd_sources(args.country)
     elif args.cmd == "status":
         cmd_status()
     elif args.cmd == "log":

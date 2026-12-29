@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_bridge  # noqa: E402
 import search_api  # noqa: E402
+import search_sources  # noqa: E402
 import usage  # noqa: E402
 from run_agent import PROBLEM_MESSAGES, classify_problem, preflight  # noqa: E402
 
@@ -102,6 +103,15 @@ def run_status(run_id: str) -> dict:
 def search_country(run_id: str, country: str, remaining: int, settings: dict, log_dir: Path) -> dict:
     """Eine Claude-Session für ein Land. Gibt das Ergebnis der letzten Zeile zurück, plus 'problem'/'cancelled'."""
     (WORKDIR / ".research_count").unlink(missing_ok=True)  # Recherche pro Land, Gegenprüfungen zählen pro Lauf
+
+    # Vor Claude: Register-Werke und Antigravity als unabhängiger Finder (dieselbe Unterhaltung wie im Lauf)
+    os.environ["AGY_SESSION"] = f"agy-run-{run_id[:8]}"
+    os.environ["SEARCH_RESEARCH_MODEL"] = settings.get("research_model") or "gemini-4-neon-medium"
+    try:
+        for message in search_sources.prepare(country, workdir=WORKDIR):
+            event(run_id, "info", country, message)
+    except Exception as err:  # Quellen sind eine Ergänzung: ohne sie weitersuchen
+        event(run_id, "info", country, f"Quellen konnten nicht vorbereitet werden ({type(err).__name__}: {str(err)[:200]}).")
     prompt = (f"Suchlauf {run_id}. Land: {country}. Du darfst in diesem Lauf noch höchstens {remaining} "
               f"Firma(en) eintragen. Arbeite nach CLAUDE.md.")
     args = ["claude", "-p", prompt, "--output-format", "json", "--max-turns", str(settings["max_turns"])]
