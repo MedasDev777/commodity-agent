@@ -48,6 +48,8 @@ Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), See
 
 ## F. Später
 - Gemeinsames Antigravity-Budget/Priorität/Gleichzeitigkeit (5 Umgebungen, 5-Stunden-Fenster) für E-Mail-Agent, Personensuche, 2–3 CRMs
+  - Messwert 29.12.2026: ein Land mit Antigravity als Finder ≈ 5–6 % des 5-Stunden-Fensters, ≈ 1,5 % der Woche (Claude ≈ 2 % Fenster pro Land). Antigravity ist der Engpass.
+  - Option zweites Antigravity-Konto: getrennte Konfigurationsordner, Auswahl nach Restkontingent (usage.agy_quota), Verbrauch pro Konto; verdoppelt auch die 5 Umgebungen. Vorher klärt der User Googles Nutzungsbedingungen (Mehrfachkonten zur Umgehung von Limits evtl. verboten); Alternative höherer Plan oder ein Konto pro CRM.
 - Weitere Länderregister
 
 ## Reihenfolge
