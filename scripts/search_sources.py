@@ -12,8 +12,10 @@ Der Ordner sources/ ist für ihn nicht beschreibbar. Beim Eintragen liest search
     python3 scripts/search_sources.py --country Bulgarien --no-agy   # nur Register
 """
 
+import hashlib
 import html
 import json
+import time
 import os
 import re
 import sys
@@ -29,6 +31,10 @@ from sources import epa, eu_ets  # noqa: E402
 
 WORKDIR = Path(os.environ.get("SEARCH_WORKDIR") or Path.home() / ".search-work")
 MAX_AGY_ROWS = 60
+# Antigravitys Länderliste wird wiederverwendet, solange sie jünger ist als das und das Profil gleich blieb:
+# ein Land, das mehrere Läufe braucht, kostet die Suche nur einmal
+AGY_CACHE = Path(__file__).resolve().parent.parent / "data" / "sources-cache"
+AGY_CACHE_DAYS = 30
 
 AGY_TASK = """Du suchst für einen Rohstofflieferanten ({commodity}) alle Firmen in {country}, die den Rohstoff selbst
 verbrauchen. In Frage kommen diese Abnehmerbranchen:
@@ -203,13 +209,41 @@ def quote_found(quote: str, url: str) -> bool | None:
     return len(wanted) > 80 and any(wanted[i:i + 60] in page for i in range(0, len(wanted) - 60, 20))
 
 
-def antigravity_candidates(country: str, profile: dict, settings: dict, crm_companies: list[dict]) -> tuple[list[dict], str]:
+def mark_agy(rows: list[dict], crm_companies: list[dict]) -> None:
+    # "Firma (Kürzel) – Werk in Ort": Firmenteil für den Namen, der Rest zählt als Ortsangabe
+    parts = [re.split(r"\s[-–—]\s", r["name"], maxsplit=1) for r in rows]
+    mark_in_crm(rows, [p[0] for p in parts], [" ".join([r["city"], *p[1:]]) for r, p in zip(rows, parts)], crm_companies)
+
+
+def profile_key(profile: dict, settings: dict) -> str:
+    basis = json.dumps([settings.get("commodity"), [i.get("name") for i in profile.get("industries", [])]], ensure_ascii=False)
+    return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:12]
+
+
+def cached_agy(country: str, key: str) -> dict | None:
+    path = AGY_CACHE / f"antigravity-{safe_name(country)}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if data.get("profile_key") != key or time.time() - data.get("created", 0) > AGY_CACHE_DAYS * 86400:
+        return None
+    return data
+
+
+def store_agy(country: str, key: str, rows: list[dict], note: str) -> None:
+    AGY_CACHE.mkdir(parents=True, exist_ok=True)
+    data = {"created": time.time(), "profile_key": key, "note": note, "rows": rows}
+    (AGY_CACHE / f"antigravity-{safe_name(country)}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def antigravity_candidates(country: str, profile: dict, settings: dict, crm_companies: list[dict]) -> tuple[list[dict] | None, str]:
     industries = "\n".join(f"- {i['name']}: {i.get('reason', '')}" for i in profile.get("industries", [])) or "- (keine)"
     commodity = settings.get("commodity") or "Rohstoff"
     reply = agy_bridge.ask(AGY_TASK.format(commodity=commodity, country=country, industries=industries),
                            timeout_s=20 * 60, label=f"finder-{safe_name(country)}")
     if not reply.ok:
-        return [], f"Antigravity hat nicht geantwortet: {reply.error}"
+        return None, f"Antigravity hat nicht geantwortet: {reply.error}"
     if any(r.get("none") for r in reply.rows):
         note = next((str(r.get("reason") or "") for r in reply.rows if r.get("none")), "")
         return [], f"Antigravity: keine Werke im Land. {note}".strip()
@@ -233,9 +267,7 @@ def antigravity_candidates(country: str, profile: dict, settings: dict, crm_comp
         })
     for i, row in enumerate(rows, 1):
         row["id"] = f"A{i}"
-    # "Firma (Kürzel) – Werk in Ort": Firmenteil für den Namen, der Rest zählt als Ortsangabe
-    parts = [re.split(r"\s[-–—]\s", r["name"], maxsplit=1) for r in rows]
-    mark_in_crm(rows, [p[0] for p in parts], [" ".join([r["city"], *p[1:]]) for r, p in zip(rows, parts)], crm_companies)
+    mark_agy(rows, crm_companies)
     ok = sum(1 for r in rows if r["quote_verified"])
     return rows, f"Antigravity: {len(rows)} Werke gefunden, bei {ok} das Zitat auf der Seite wiedergefunden ({reply.seconds} s)."
 
@@ -267,8 +299,19 @@ def prepare(country: str, with_agy: bool = True, workdir: Path = WORKDIR) -> lis
         messages.append(f"Register nicht verfügbar ({type(err).__name__}): ohne Registerliste gesucht.")
 
     if with_agy:
-        agy, note = antigravity_candidates(country, profile, info.get("settings") or {}, crm)
-        source_file("antigravity", country, workdir).write_text(json.dumps(agy, ensure_ascii=False, indent=1), encoding="utf-8")
+        settings = info.get("settings") or {}
+        key = profile_key(profile, settings)
+        cached = cached_agy(country, key)
+        if cached:
+            agy = cached["rows"]
+            mark_agy(agy, crm)  # CRM hat sich seither geändert: neu abgleichen
+            day = time.strftime("%d.%m.%Y", time.localtime(cached["created"]))
+            note = f"Antigravity-Liste vom {day} wiederverwendet ({len(agy)} Werke, {sum(1 for r in agy if not r['in_crm'])} nicht im CRM), keine neue Suche."
+        else:
+            agy, note = antigravity_candidates(country, profile, settings, crm)
+            if agy is not None:
+                store_agy(country, key, agy, note)
+        source_file("antigravity", country, workdir).write_text(json.dumps(agy or [], ensure_ascii=False, indent=1), encoding="utf-8")
         messages.append(note)
     return messages
 
