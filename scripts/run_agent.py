@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import crm  # noqa: E402
 import handbook  # noqa: E402
+import usage  # noqa: E402
 
 ROOT = crm.ROOT
 LOCK = ROOT / ".run.lock"
@@ -137,7 +138,19 @@ def classify_problem(text: str) -> str | None:
     return None
 
 
-def preflight(settings: dict) -> str | None:
+# Letzter Stand der Kontingente (für die Anzeige im CRM)
+LAST_QUOTA: dict = {}
+
+
+def quota_check(need_agy: bool = False) -> str | None:
+    """Stoppt, bevor ein Kontingent ausgeht: Meldung, wenn Claude (oder Antigravity) nur noch ≤ 5 % hat."""
+    snapshot, problem = usage.quota_status(claude_env(), need_agy)
+    LAST_QUOTA.clear()
+    LAST_QUOTA.update(snapshot)
+    return problem
+
+
+def preflight(settings: dict, need_agy: bool = False) -> str | None:
     """Kurzer Test vor dem ersten Lead. Gibt eine Fehlermeldung zurück, oder None wenn alles geht."""
     args = ["claude", "-p", "Antworte nur mit OK", "--max-turns", "1", "--output-format", "json"]
     if settings.get("model"):
@@ -159,7 +172,7 @@ def preflight(settings: dict) -> str | None:
     except ValueError:
         out = {}
     if proc.returncode == 0 and not out.get("is_error"):
-        return None
+        return quota_check(need_agy)
     text = f"{proc.stdout}\n{proc.stderr}"
     kind = classify_problem(text)
     if kind:

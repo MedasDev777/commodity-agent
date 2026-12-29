@@ -32,7 +32,7 @@ import agy_bridge  # noqa: E402
 import search_api  # noqa: E402
 import search_sources  # noqa: E402
 import usage  # noqa: E402
-from run_agent import PROBLEM_MESSAGES, classify_problem, preflight  # noqa: E402
+from run_agent import LAST_QUOTA, PROBLEM_MESSAGES, classify_problem, preflight, quota_check  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK = ROOT / ".search.lock"
@@ -168,6 +168,15 @@ def search_country(run_id: str, country: str, remaining: int, settings: dict, lo
     return result
 
 
+def report_quota() -> None:
+    """Letzten Kontingent-Stand ans CRM (Anzeige oben in der Firmensuche)."""
+    if LAST_QUOTA:
+        try:
+            search_api.api("PATCH", "/quota", {"quota": LAST_QUOTA})
+        except RuntimeError as err:
+            log(f"WARNUNG: Kontingent nicht gemeldet: {err}")
+
+
 def do_run(config: dict) -> int:
     settings = config["settings"]
     if not settings["description"].strip():
@@ -184,7 +193,8 @@ def do_run(config: dict) -> int:
     summary: list[str] = []
     meter = usage.Meter()
     try:
-        problem = preflight(settings)
+        problem = preflight(settings, need_agy=True)
+        report_quota()
         if problem:
             search_api.api("PATCH", f"/runs/{run_id}", {"status": "failed", "error": problem})
             log(f"FEHLER: {problem}")
@@ -197,6 +207,16 @@ def do_run(config: dict) -> int:
                 break
             if status["remaining"] <= 0:
                 break
+            if summary:  # vor jedem weiteren Land: reicht das Kontingent noch?
+                low = quota_check(need_agy=True)
+                report_quota()
+                if low:
+                    event(run_id, "error", None, low)
+                    summary.append(low)
+                    search_api.api("PATCH", f"/runs/{run_id}", {"status": "failed", "error": low,
+                                                                "summary": (" ".join(summary) + " " + meter.report())[:4000]})
+                    log(f"GESTOPPT: {low}")
+                    return 1
             fresh = search_api.api("GET", "/config")
             country = next((c for c in fresh["countries"] if c["status"] != "exhausted"), None)
             if not country:

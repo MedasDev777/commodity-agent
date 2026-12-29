@@ -199,7 +199,7 @@ def main() -> int:
             profile["recall"], profile["checked_at"] = result["recall"], result["checked_at"]
         else:
             progress("Schritt 1 von 3: Claude schlägt Abnehmerbranchen und Codes vor.")
-            problem = preflight(settings)
+            problem = preflight(settings, need_agy=True)
             if problem:
                 progress(problem, "failed")
                 return 1

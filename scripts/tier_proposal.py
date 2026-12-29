@@ -224,7 +224,7 @@ def main() -> int:
 
     try:
         progress(f"Start: {len(names)} Länder ohne Stufe. Schritt 1 von 4: Claude bewertet.")
-        problem = preflight(settings)
+        problem = preflight(settings, need_agy=True)
         if problem:
             progress(problem, "failed")
             return 1
