@@ -233,7 +233,9 @@ def antigravity_candidates(country: str, profile: dict, settings: dict, crm_comp
         })
     for i, row in enumerate(rows, 1):
         row["id"] = f"A{i}"
-    mark_in_crm(rows, [r["name"] for r in rows], [r["city"] for r in rows], crm_companies)
+    # "Firma (Kürzel) – Werk in Ort": Firmenteil für den Namen, der Rest zählt als Ortsangabe
+    parts = [re.split(r"\s[-–—]\s", r["name"], maxsplit=1) for r in rows]
+    mark_in_crm(rows, [p[0] for p in parts], [" ".join([r["city"], *p[1:]]) for r, p in zip(rows, parts)], crm_companies)
     ok = sum(1 for r in rows if r["quote_verified"])
     return rows, f"Antigravity: {len(rows)} Werke gefunden, bei {ok} das Zitat auf der Seite wiedergefunden ({reply.seconds} s)."
 
