@@ -109,8 +109,10 @@ def mark_in_crm(rows: list[dict], texts: list[str], cities: list[str], crm_compa
     wenn er einen Ort nennt. Passt der Name auf mehrere Werke und nennt keinen Ort, ist das Werk unklar.
     """
     noise = country_tokens()
+    # Firmenname nur gegen Anlage/Betreiber vergleichen, nie gegen den Ort: sonst passt "City Glass"
+    # auf jedes Werk in "10th of Ramadan City"
     tokens = [name_tokens(t) for t in texts]
-    city_tokens = [profile_check.distinct(c) - noise for c in cities]
+    city_tokens = [name_tokens(c) - noise for c in cities]
     for row in rows:
         row["in_crm"], row["crm_hint"] = None, None
     for company in crm_companies:
@@ -167,8 +169,8 @@ def register_candidates(country: str, profile: dict, crm_companies: list[dict]) 
     rows = sorted(plants.values(), key=lambda p: (p["operator"].lower(), p["city"].lower()))
     for i, row in enumerate(rows, 1):
         row["id"] = f"R{i}"
-    mark_in_crm(rows, [" ".join([r["installation"], r["operator"], r["city"], r["address"]]) for r in rows],
-                [r["city"] for r in rows], crm_companies)
+    mark_in_crm(rows, [" ".join([r["installation"], r["operator"]]) for r in rows],
+                [" ".join([r["city"], r["address"]]) for r in rows], crm_companies)
     return rows
 
 
@@ -231,7 +233,7 @@ def antigravity_candidates(country: str, profile: dict, settings: dict, crm_comp
         })
     for i, row in enumerate(rows, 1):
         row["id"] = f"A{i}"
-    mark_in_crm(rows, [f"{r['name']} {r['city']}" for r in rows], [r["city"] for r in rows], crm_companies)
+    mark_in_crm(rows, [r["name"] for r in rows], [r["city"] for r in rows], crm_companies)
     ok = sum(1 for r in rows if r["quote_verified"])
     return rows, f"Antigravity: {len(rows)} Werke gefunden, bei {ok} das Zitat auf der Seite wiedergefunden ({reply.seconds} s)."
 
