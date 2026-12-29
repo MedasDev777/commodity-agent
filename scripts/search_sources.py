@@ -77,7 +77,8 @@ def country_tokens() -> set[str]:
             names += [r.get("text", "") for r in profile_check._cached_json("reporters.json", profile_check.REPORTERS_URL)["results"]]
         except Exception:
             pass
-        _COUNTRY_TOKENS = {t for n in names for t in profile_check.tokens(n)}
+        # Nur einwortige Ländernamen: "New" aus "New Zealand" kann Teil eines Firmennamens sein ("New Glass")
+        _COUNTRY_TOKENS = {t for n in names for t in [profile_check.tokens(n)] if len(t) == 1 for t in t}
     return _COUNTRY_TOKENS
 
 
