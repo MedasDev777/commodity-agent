@@ -111,6 +111,9 @@ def claude_env(run_id: str | None = None) -> dict:
         env["AGENT_RUN_ID"] = run_id
     if crm.ENV.get("ANTHROPIC_API_KEY"):
         env["ANTHROPIC_API_KEY"] = crm.ENV["ANTHROPIC_API_KEY"]
+    # Langlebiger Schlüssel aus `claude setup-token`: läuft nicht nach Tagen ab wie die Anmeldung
+    if crm.ENV.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = crm.ENV["CLAUDE_CODE_OAUTH_TOKEN"]
     return env
 
 

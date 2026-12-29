@@ -82,6 +82,9 @@ def claude_env(run_id: str, settings: dict) -> dict:
     })
     if search_api.ENV.get("ANTHROPIC_API_KEY"):
         env["ANTHROPIC_API_KEY"] = search_api.ENV["ANTHROPIC_API_KEY"]
+    # Langlebiger Schlüssel aus `claude setup-token`: läuft nicht nach Tagen ab wie die Anmeldung
+    if search_api.ENV.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = search_api.ENV["CLAUDE_CODE_OAUTH_TOKEN"]
     return env
 
 
