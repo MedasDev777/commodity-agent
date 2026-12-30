@@ -159,25 +159,54 @@ def clean_no_need(rows: list) -> list[dict]:
     return out[:20]
 
 
+# Wörter, die in fast jeder Variante vorkommen und deshalb nichts über Gleichheit sagen
+NO_NEED_STOP = {"glas", "glases", "gläser", "glass", "fasern", "faser", "fiber", "fibre", "glasfaser", "glasfasern",
+                "endlos", "angaben", "angabe", "begriffe", "bezeichnungen", "hinweise", "sowie", "werke", "werk",
+                "produkt", "produkte", "produktangaben", "produktbezeichnungen", "anwendungen", "z", "b", "inkl",
+                "oder", "und", "ohne", "eigene", "eigenen", "typ", "type", "verfahren"}
+
+
 def _tokens(text: str) -> set[str]:
-    return {t for t in re.findall(r"[a-zäöüß0-9]+", text.lower()) if len(t) >= 5}
+    return {t for t in re.findall(r"[a-zäöüß0-9]+", text.lower()) if len(t) >= 4 and t not in NO_NEED_STOP}
 
 
 def merge_no_need(claude: list[dict], agy: list[dict]) -> list[dict]:
-    """Beide Listen zusammenführen. Gleiche Variante = gemeinsames Wort im Namen (ab 5 Buchstaben): Konsens."""
-    merged: list[dict] = []
-    for by, rows in (("claude", claude), ("antigravity", agy)):
-        for r in rows:
-            same = next((m for m in merged if by not in m["proposed_by"] and _tokens(m["name"]) & _tokens(r["name"])), None)
-            if same:
-                same["proposed_by"].append(by)
-                same["reasons"].append(f"{by}: {r['reason']}"[:500])
-                same["signs"] = same["signs"] or r["signs"]
-            else:
-                merged.append({"name": r["name"], "industry": r["industry"], "signs": r["signs"],
-                               "reasons": [f"{by}: {r['reason']}"[:500]], "proposed_by": [by]})
+    """Beide Listen zusammenführen. Gleiche Variante = mindestens zwei typische Wörter gemeinsam (Name und
+    Erkennungsmerkmale). Wörter, die in mehr als zwei Varianten vorkommen, zählen nicht. Was zusammengehört,
+    wird zu einem Eintrag (z. B. Bleikristall und Strahlenschutzglas gegen „Bleiglas inkl. Strahlenschutzglas“)."""
+    items = [("claude", r) for r in claude] + [("antigravity", r) for r in agy]
+    toks = [_tokens(f"{r['name']} {r['signs']}") for _, r in items]
+    df: dict[str, int] = {}
+    for t in toks:
+        for w in t:
+            df[w] = df.get(w, 0) + 1
+    toks = [{w for w in t if df[w] <= 3} for t in toks]
+    parent = list(range(len(items)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for a in range(len(items)):
+        for b in range(len(items)):
+            if items[a][0] == "claude" and items[b][0] == "antigravity" and len(toks[a] & toks[b]) >= 2:
+                parent[find(a)] = find(b)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(len(items)):
+        groups.setdefault(find(i), []).append(i)
+    merged = []
+    for members in groups.values():
+        rows = [items[i] for i in sorted(members)]
+        names = [r["name"] for by, r in rows if by == "claude"] or [r["name"] for _, r in rows]
+        by_list = sorted({by for by, _ in rows}, key=["claude", "antigravity"].index)
+        merged.append({"name": " · ".join(names)[:200], "industry": rows[0][1]["industry"],
+                       "signs": next((r["signs"] for _, r in rows if r["signs"]), ""),
+                       "reasons": [f"{by}: {r['name']}: {r['reason']}"[:500] for by, r in rows],
+                       "proposed_by": by_list, "consensus": len(by_list) == 2})
     for m in merged:
-        m["consensus"] = len(m["proposed_by"]) == 2
         # Nur einer der beiden: gilt nicht, bis das Team es im CRM einschaltet
         m["enabled"] = m["consensus"]
     return merged
