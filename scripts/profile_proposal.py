@@ -6,7 +6,13 @@
 
 Keine Diskussionsrunden. Was beide vorschlagen, gilt als Konsens. Was nur einer vorschlägt,
 entscheidet die mechanische Prüfung (amtliche Liste, Probeabfrage). Das Team bestätigt im CRM.
+
+Dazu "Varianten ohne Bedarf": Verfahren oder Produkte innerhalb der Abnehmerbranchen, die den
+Rohstoff fast sicher nicht verwenden (z. B. für Dolomit: Bleikristall, Borosilikatglas). Werke
+dieser Art filtert die Suche aus. Kleiner Bedarf zählt nicht als "kein Bedarf".
 """
+
+import re
 
 import json
 import os
@@ -87,6 +93,12 @@ def run_claude(prompt: str, model: str | None) -> str | None:
     return PROBLEM_MESSAGES[kind] if kind else None
 
 
+NO_NEED_RULES = """Varianten ohne Bedarf: Verfahren, Produkte oder Rezepturen INNERHALB der Abnehmerbranchen, die den Rohstoff
+technisch oder chemisch fast sicher NICHT verwenden, sodass ein Werk dieser Art kein Kunde sein kann. Nur aufnehmen,
+was sich sicher begründen lässt (z. B. Zusammensetzung, Verfahren). Kleiner oder schwankender Bedarf ist KEIN
+"kein Bedarf": solche Varianten gehören nicht in diese Liste. Je Variante: Name, Branche, woran man ein solches Werk
+erkennt, Begründung auf Deutsch (1-2 Sätze)."""
+
 AGY_PROMPT = """Du schlägst für einen Rohstofflieferanten vor, welche Branchen den Rohstoff kaufen und mit welchen amtlichen
 Codes man diese Abnehmer findet. Recherchiere mit Websuche und Browser, was du nicht sicher weisst.
 
@@ -101,7 +113,22 @@ EU-Emissionshandels, nur aus dieser Liste: {eu_ets}. epa_subparts = Buchstaben d
 Im Antwortblock je Branche eine Datenzeile:
 {{"type": "industry", "name": "<Branche>", "share_pct": <Zahl>, "reason": "<Begründung>", "nace": [...], "eu_ets": [...], "epa_subparts": [...], "naics": [...]}}
 und je Warencode eine Datenzeile:
-{{"type": "hs", "code": "<6 Ziffern>", "reason": "<Begründung>"}}"""
+{{"type": "hs", "code": "<6 Ziffern>", "reason": "<Begründung>"}}
+und je Variante ohne Bedarf eine Datenzeile:
+{{"type": "no_need", "name": "<Variante>", "industry": "<Branche>", "signs": "<woran man ein solches Werk erkennt>", "reason": "<Begründung>"}}
+
+{no_need_rules}"""
+
+AGY_NO_NEED_PROMPT = """Ein Rohstofflieferant sucht Abnehmer in diesen Branchen: {industries}
+
+{task}
+
+{no_need_rules}
+Recherchiere mit Websuche und Browser, was du nicht sicher weisst.
+
+Im Antwortblock je Variante eine Datenzeile:
+{{"type": "no_need", "name": "<Variante>", "industry": "<Branche>", "signs": "<woran man ein solches Werk erkennt>", "reason": "<Begründung>"}}
+Gibt es keine solche Variante, eine einzige Zeile: {{"type": "no_need", "none": true}}"""
 
 
 def clean_industry(row: dict) -> dict | None:
@@ -120,6 +147,76 @@ def parse_proposal(industries: list, hs: list) -> dict:
     return {"industries": [i for r in industries if isinstance(r, dict) and (i := clean_industry(r))],
             "hs_codes": [{"code": str(r.get("code") or "").strip(), "reason": str(r.get("reason") or "").strip()[:500]}
                          for r in hs if isinstance(r, dict) and r.get("code")]}
+
+
+def clean_no_need(rows: list) -> list[dict]:
+    out = []
+    for r in rows:
+        if not isinstance(r, dict) or r.get("none") or not str(r.get("name") or "").strip():
+            continue
+        out.append({k: str(r.get(k) or "").strip()[:limit] for k, limit in
+                    (("name", 120), ("industry", 120), ("signs", 300), ("reason", 500))})
+    return out[:20]
+
+
+def _tokens(text: str) -> set[str]:
+    return {t for t in re.findall(r"[a-zäöüß0-9]+", text.lower()) if len(t) >= 5}
+
+
+def merge_no_need(claude: list[dict], agy: list[dict]) -> list[dict]:
+    """Beide Listen zusammenführen. Gleiche Variante = gemeinsames Wort im Namen (ab 5 Buchstaben): Konsens."""
+    merged: list[dict] = []
+    for by, rows in (("claude", claude), ("antigravity", agy)):
+        for r in rows:
+            same = next((m for m in merged if by not in m["proposed_by"] and _tokens(m["name"]) & _tokens(r["name"])), None)
+            if same:
+                same["proposed_by"].append(by)
+                same["reasons"].append(f"{by}: {r['reason']}"[:500])
+                same["signs"] = same["signs"] or r["signs"]
+            else:
+                merged.append({"name": r["name"], "industry": r["industry"], "signs": r["signs"],
+                               "reasons": [f"{by}: {r['reason']}"[:500]], "proposed_by": [by]})
+    for m in merged:
+        m["consensus"] = len(m["proposed_by"]) == 2
+        # Nur einer der beiden: gilt nicht, bis das Team es im CRM einschaltet
+        m["enabled"] = m["consensus"]
+    return merged
+
+
+def setup_workdir(info: dict, lists: dict) -> None:
+    shutil.rmtree(WORKDIR, ignore_errors=True)
+    (WORKDIR / ".claude").mkdir(parents=True)
+    (WORKDIR / "notes").mkdir()
+    shutil.copy(ROOT / "search" / "profile" / "CLAUDE.md", WORKDIR / "CLAUDE.md")
+    shutil.copy(ROOT / "search" / "profile" / "settings.json", WORKDIR / ".claude" / "settings.json")
+    (WORKDIR / "notes" / "task.md").write_text(task_text(info), encoding="utf-8")
+    (WORKDIR / "notes" / "lists.json").write_text(json.dumps(lists, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def read_claude_notes() -> dict:
+    try:
+        return json.loads((WORKDIR / "notes" / "claude.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def propose_no_need(info: dict, profile: dict, settings: dict) -> str | None:
+    """Nur die Varianten ohne Bedarf, für ein bestehendes Profil. Gibt eine Fehlermeldung zurück oder None."""
+    industries = ", ".join(sorted({i["name"] for i in profile.get("industries", [])}))
+    setup_workdir(info, official_lists())
+    (WORKDIR / "notes" / "industries.txt").write_text(industries, encoding="utf-8")
+    problem = run_claude("Varianten. Schreibe nur die Varianten ohne Bedarf nach CLAUDE.md (Abschnitt Varianten). "
+                         "Der Auftrag steht in notes/task.md, die Branchen in notes/industries.txt.", settings.get("model"))
+    if problem:
+        return problem
+    claude = clean_no_need(read_claude_notes().get("no_need") or [])
+    reply = agy_bridge.ask(AGY_NO_NEED_PROMPT.format(industries=industries, task=task_text(info), no_need_rules=NO_NEED_RULES),
+                           timeout_s=10 * 60, label="profile-no-need")
+    if not reply.ok:
+        return f"Antigravity hat keine Varianten geliefert ({reply.error})."
+    agy = clean_no_need([r for r in reply.rows if r.get("type") == "no_need"])
+    profile["no_need"] = merge_no_need(claude, agy)
+    return None
 
 
 def merge(claude: dict, agy: dict) -> tuple[list[dict], list[dict]]:
@@ -197,6 +294,12 @@ def main() -> int:
                 c.update({k: v for k, v in checked.get((c["kind"], c["code"]), {}).items()
                           if k in ("label", "probe", "probe_note", "status", "check_note")})
             profile["recall"], profile["checked_at"] = result["recall"], result["checked_at"]
+            if "no_need" not in profile:
+                progress("Das Profil hat noch keine Varianten ohne Bedarf: Claude und Antigravity schlagen sie unabhängig vor.")
+                problem = preflight(settings, need_agy=True) or propose_no_need(info, profile, settings)
+                if problem:
+                    progress(problem, "failed")
+                    return 1
         else:
             progress("Schritt 1 von 3: Claude schlägt Abnehmerbranchen und Codes vor.")
             problem = preflight(settings, need_agy=True)
@@ -204,22 +307,13 @@ def main() -> int:
                 progress(problem, "failed")
                 return 1
             lists = official_lists()
-            shutil.rmtree(WORKDIR, ignore_errors=True)
-            (WORKDIR / ".claude").mkdir(parents=True)
-            (WORKDIR / "notes").mkdir()
-            shutil.copy(ROOT / "search" / "profile" / "CLAUDE.md", WORKDIR / "CLAUDE.md")
-            shutil.copy(ROOT / "search" / "profile" / "settings.json", WORKDIR / ".claude" / "settings.json")
-            (WORKDIR / "notes" / "task.md").write_text(task_text(info), encoding="utf-8")
-            (WORKDIR / "notes" / "lists.json").write_text(json.dumps(lists, ensure_ascii=False, indent=1), encoding="utf-8")
+            setup_workdir(info, lists)
             problem = run_claude("Vorschlag. Erstelle das Rohstoff-Profil nach CLAUDE.md. Der Auftrag steht in notes/task.md.",
                                  settings.get("model"))
             if problem:
                 progress(problem, "failed")
                 return 1
-            try:
-                raw = json.loads((WORKDIR / "notes" / "claude.json").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                raw = {}
+            raw = read_claude_notes()
             claude = parse_proposal(raw.get("industries") or [], raw.get("hs_codes") or [])
             if not claude["industries"]:
                 progress("Claude hat keinen lesbaren Vorschlag geschrieben. Abgebrochen, nichts gespeichert.", "failed")
@@ -227,7 +321,7 @@ def main() -> int:
 
             progress(f"Schritt 2 von 3: Antigravity schlägt unabhängig vor (Claude: {len(claude['industries'])} Branchen).")
             prompt = AGY_PROMPT.format(task=task_text(info), eu_ets=json.dumps(lists["eu_ets"], ensure_ascii=False),
-                                       epa=json.dumps(lists["epa_subparts"], ensure_ascii=False))
+                                       epa=json.dumps(lists["epa_subparts"], ensure_ascii=False), no_need_rules=NO_NEED_RULES)
             reply = agy_bridge.ask(prompt, timeout_s=15 * 60, label="profile")
             if not reply.ok:
                 progress(f"Antigravity hat keinen Vorschlag geliefert ({reply.error}). Ohne Gegenvorschlag wird nichts "
@@ -244,8 +338,10 @@ def main() -> int:
                      f"bekannte Firmen).")
             result = profile_check.check(codes, references(info), settings.get("origin_english", ""))
             finish_codes(result["codes"])
+            no_need = merge_no_need(clean_no_need(raw.get("no_need") or []),
+                                    clean_no_need([r for r in reply.rows if r.get("type") == "no_need"]))
             profile = {"version": 1, "industries": industries, "codes": result["codes"], "recall": result["recall"],
-                       "checked_at": result["checked_at"], "created_at": result["checked_at"]}
+                       "no_need": no_need, "checked_at": result["checked_at"], "created_at": result["checked_at"]}
 
         (LOG_DIR / "profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=1), encoding="utf-8")
         recall = profile["recall"]
@@ -254,7 +350,9 @@ def main() -> int:
                    f"{sum(1 for c in codes if not c.get('consensus') and c['status'] != 'rejected')} nur von einem Agenten "
                    f"und geprüft, {sum(1 for c in codes if c['status'] == 'rejected')} abgelehnt. "
                    f"Bekannte Firmen in den Registern gefunden: {recall['found']} von {recall['total']}"
-                   f" ({recall['not_covered']} in Ländern ohne Register).")
+                   f" ({recall['not_covered']} in Ländern ohne Register). "
+                   f"Varianten ohne Bedarf: {sum(1 for n in profile.get('no_need', []) if n['consensus'])} im Konsens, "
+                   f"{sum(1 for n in profile.get('no_need', []) if not n['consensus'])} nur von einem Agenten.")
         if DRY_RUN:
             log(f"Dry run, nichts gespeichert. {summary} Ergebnis in {LOG_DIR / 'profile.json'}")
             return 0

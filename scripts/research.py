@@ -31,6 +31,7 @@ import search_api  # noqa: E402
 WORKDIR = Path(os.environ.get("SEARCH_WORKDIR", "."))
 TIMEOUT_S = 12 * 60
 VERDICTS = ("confirmed", "contradicted", "unclear")
+NEED_LABEL = {"confirmed": "belegt", "likely": "wahrscheinlich", "small": "gering", "unclear": "unklar", "none": "kein Bedarf"}
 
 RESEARCH_TASK = """Du bist Rechercheur für einen Rohstofflieferanten. Recherchiere gründlich mit deinem Browser und der Websuche.
 Antworte knapp auf Deutsch, als Textzeilen im Antwortblock. Wenn du Firmen oder Werke auflistest, gib jedes als eigene
@@ -53,10 +54,14 @@ Prüfe selbst mit dem Browser: die offizielle Website (Werke, Produktion, Techni
 (Branchenverband, Fachpresse, Nachrichten, Konzernbericht). Belege sind z. B. Schmelzwanne, Floatlinie, Ofenkapazität in
 Tonnen pro Tag, Wannenreparatur.
 
-Im Antwortblock: 2 bis 4 Sätze Begründung auf Deutsch samt Werksort, dann genau eine Datenzeile:
-{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "sources": ["<url>"]}}
-confirmed = eigene Schmelze im Land belegt. contradicted = belegt, dass dort nicht geschmolzen wird (oder kein Werk im Land).
-unclear = nicht sicher belegbar."""
+Prüfe ausserdem, was das Werk genau herstellt (Glasart bzw. Verfahren), und ob es den Rohstoff braucht.
+
+Im Antwortblock: 2 bis 4 Sätze Begründung auf Deutsch samt Werksort und Glasart, dann genau eine Datenzeile:
+{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "product": "<Glasart bzw. Verfahren>", "need": "confirmed|likely|small|unclear|none", "sources": ["<url>"]}}
+confirmed = eigene Schmelze im Land belegt, und das Werk ist keine Variante ohne Bedarf. contradicted = belegt, dass dort
+nicht geschmolzen wird, kein Werk im Land, oder das Werk ist eine Variante ohne Bedarf. unclear = nicht sicher belegbar.
+need: confirmed = Bedarf direkt belegt (z. B. Rohstoffliste), likely = für diese Glasart üblich, small = nur geringe
+Mengen, unclear = nicht feststellbar, none = fast sicher kein Bedarf. Geringer Bedarf ist KEIN Grund für contradicted."""
 
 OBJECTION_TASK = """Du hast eine Firma für einen Dolomit-Lieferanten geprüft. Ein zweiter Prüfer erhebt einen Einwand.
 {fit}
@@ -70,7 +75,7 @@ Regeln: Das ist die einzige Rückfrage, danach ist die Prüfung abgeschlossen. �
 überzeugend klingt. Bist du nach dem Einwand nicht sicher, ist das Ergebnis unclear.
 
 Im Antwortblock: 1 bis 3 Sätze, warum du bleibst oder änderst, dann genau eine Datenzeile:
-{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "sources": ["<url>"]}}"""
+{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "product": "<Glasart bzw. Verfahren>", "need": "confirmed|likely|small|unclear|none", "sources": ["<url>"]}}"""
 
 
 def take_budget(name: str, env_key: str, default: int) -> tuple[int, int] | None:
@@ -117,6 +122,18 @@ def cmd_research(task: str) -> int:
     return 0
 
 
+def fit_rule() -> str:
+    """Regel für die Gegenprüfung, mit den Varianten ohne Bedarf aus dem bestätigten Profil."""
+    status, info = search_api.request("GET", "/profile")
+    variants = [v for v in ((info.get("profile") or {}).get("no_need") or []) if v.get("enabled")] \
+        if status == 200 and info.get("confirmed_at") else []
+    if not variants:
+        return FIT_RULE
+    lines = "\n".join(f"- {v['name']} ({v.get('industry') or '-'}): erkennbar an {v.get('signs') or '-'}" for v in variants)
+    return (f"{FIT_RULE}\nAusserdem nicht passend, weil sie den Rohstoff fast sicher nicht verwenden (Varianten ohne Bedarf):\n"
+            f"{lines}\nGeringer Bedarf ist dagegen passend.")
+
+
 def cmd_verify(country: str, name: str, website: str, objection: str | None) -> int:
     run_id = os.environ.get("SEARCH_RUN_ID", "")
     if not run_id:
@@ -134,7 +151,7 @@ def cmd_verify(country: str, name: str, website: str, objection: str | None) -> 
                               "hint": "Pro Firma gibt es genau einen Einwand. Ergebnis steht: entscheide nach der Tabelle in CLAUDE.md.",
                               "verdict": previous["verdict"]}, ensure_ascii=False))
             return 1
-        task = OBJECTION_TASK.format(fit=FIT_RULE, name=name, website=website, country=country,
+        task = OBJECTION_TASK.format(fit=fit_rule(), name=name, website=website, country=country,
                                      verdict=previous["verdict"], summary=previous["summary"][:1500],
                                      objection=objection[:1500])
         label = "verify-objection"
@@ -150,18 +167,22 @@ def cmd_verify(country: str, name: str, website: str, objection: str | None) -> 
                               "hint": "Keine Gegenprüfung mehr möglich: Diese Firma nicht eintragen, Land nicht als erschöpft markieren."},
                              ensure_ascii=False))
             return 1
-        task = VERIFY_TASK.format(fit=FIT_RULE, name=name, website=website, country=country)
+        task = VERIFY_TASK.format(fit=fit_rule(), name=name, website=website, country=country)
         label = "verify"
 
     reply = agy_bridge.ask(task, timeout_s=TIMEOUT_S, label=label)
     data = next((r for r in reply.rows if r.get("verdict") in VERDICTS), None) if reply.ok else None
     if data:
         sources = [s for s in data.get("sources") or [] if isinstance(s, str) and s.startswith("http")][:15]
-        result = {"verdict": data["verdict"], "plant": str(data.get("plant") or ""), "sources": sources}
-        summary = (f"Werk: {result['plant']}. " if result["plant"] else "") + reply.text[:3500]
+        need = data.get("need") if data.get("need") in ("confirmed", "likely", "small", "unclear", "none") else "unclear"
+        result = {"verdict": data["verdict"], "plant": str(data.get("plant") or ""), "sources": sources,
+                  "product": str(data.get("product") or "")[:200], "need": need}
+        summary = ((f"Werk: {result['plant']}. " if result["plant"] else "")
+                   + (f"Glasart: {result['product']}. " if result["product"] else "")
+                   + f"Rohstoffbedarf laut Antigravity: {NEED_LABEL[need]}. " + reply.text[:3300])
     else:
         # Keine lesbare Antwort: gilt als unklar, nie als bestätigt
-        result = {"verdict": "unclear", "plant": "", "sources": []}
+        result = {"verdict": "unclear", "plant": "", "sources": [], "product": "", "need": "unclear"}
         summary = f"Gegenprüfung ohne lesbares Ergebnis: {reply.error or 'Antwortblock ohne gültige Datenzeile.'}"
     if objection:
         summary = f"Nach Einwand von Claude ({objection[:300]}): {summary}"
@@ -173,7 +194,8 @@ def cmd_verify(country: str, name: str, website: str, objection: str | None) -> 
         "run_id": run_id, "country": country, "company_name": name, "website": website,
         "verdict": result["verdict"], "summary": summary[:4000], "sources": result["sources"],
     })
-    print(json.dumps({"verdict": result["verdict"], "plant": result["plant"], "summary": summary,
+    print(json.dumps({"verdict": result["verdict"], "plant": result["plant"], "product": result["product"],
+                      "need": result["need"], "summary": summary,
                       "sources": result["sources"], "objection_round": bool(objection),
                       "reported_to_crm": status == 201, "seconds": reply.seconds}, ensure_ascii=False))
     return 0 if status == 201 else 1

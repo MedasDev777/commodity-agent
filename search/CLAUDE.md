@@ -15,10 +15,10 @@ Du suchst in **einem Land** neue Firmen, die zur Suchbeschreibung im CRM passen,
 
 | Befehl | Wofür |
 |---|---|
-| `python3 tools/search_crm.py context "<Land>"` | Suchbeschreibung, Firmen des Landes im CRM, früher abgelehnte Firmen |
+| `python3 tools/search_crm.py context "<Land>"` | Suchbeschreibung, Firmen des Landes im CRM, früher abgelehnte Firmen, **Varianten ohne Bedarf** (`no_need_variants`) |
 | `python3 tools/search_crm.py sources "<Land>"` | **Register-Werke** (R1, R2, …: laufende Anlagen mit geprüften Emissionen) und **Antigravitys eigene Funde** (A1, A2, …: mit Zitat und ob es auf der Seite wiedergefunden wurde). Erst nach der eigenen Recherche, sonst verweigert |
 | `python3 tools/search_crm.py log "<Land>" "<Text>"` | kurzer Protokolleintrag für das Team |
-| `python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url>] [--uncertain] [--register-id R<n>] [--agy-ref A<n>] [--found-by own\|register\|antigravity]` | passende Firma eintragen |
+| `python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url>] [--uncertain] --need confirmed\|likely\|small\|unclear --need-note "<Glasart, Beleg>" [--register-id R<n>] [--agy-ref A<n>] [--found-by own\|register\|antigravity]` | passende Firma eintragen |
 | `python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<Grund>" [--website <url>] [--register-id R<n>] [--agy-ref A<n>]` | geprüfte, unpassende Firma festhalten |
 | `python3 tools/search_crm.py exhausted --country "<Land>" --reason "<was gesucht und geprüft wurde>"` | Land ist fertig |
 | `python3 tools/search_crm.py status` | freie Plätze, Abbruch |
@@ -31,7 +31,7 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
 
 ## Ablauf (der Algorithmus)
 
-1. **Kontext holen:** `context "<Land>"`. Lies die Suchbeschreibung genau: Sie legt fest, was passt und was nicht. Merke dir die Firmen, die schon im CRM sind, und die früher abgelehnten (`rejected_before`). Beide prüfst du nicht noch einmal.
+1. **Kontext holen:** `context "<Land>"`. Lies die Suchbeschreibung genau: Sie legt fest, was passt und was nicht. Merke dir die Firmen, die schon im CRM sind, und die früher abgelehnten (`rejected_before`). Beide prüfst du nicht noch einmal. Merke dir die **Varianten ohne Bedarf** (`no_need_variants`): Werke dieser Art brauchen den Rohstoff fast sicher nicht und werden abgelehnt.
 2. **Protokoll:** `log` mit einem Satz, was du vorhast.
 3. **Eigene Recherche, unabhängig von den anderen Quellen.** Register und Antigravity sind lückenhaft. Finde deshalb selbst die Werke im Land:
    - Websuche auf Englisch **und in der Landessprache** (z. B. „стъкларски завод“, „cam fabrikası“, „Glashütte“, „verrerie“, „vidriera“): Floatglas-, Behälterglas-, Glasfaser- und Glaswollwerke im Land.
@@ -44,6 +44,12 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
 5. **Jeden Kandidaten selbst prüfen**, nach Handbook 2.6 der Firma:
    - Schmilzt **dieses Werk in diesem Land** selbst Glas aus Rohstoffen (Gemenge, Schmelzwanne/Ofen)? Belege: Werksseite, Produktionsbeschreibung, Kapazität in Tonnen pro Tag, Nachrichten zu Wannenreparatur oder neuer Wanne.
    - Nicht passend: reine Weiterverarbeiter (Härten, Laminieren, Isolierglas, Spiegel, Zuschnitt), Händler, Vertriebs- oder Dekorationstöchter ausländischer Hersteller, Keramik ohne Glasschmelze.
+   - **Was genau stellt das Werk her** (Glasart bzw. Verfahren, z. B. Kalk-Natron-Behälterglas, Bleikristall, Borosilikat, E-Glasfaser)? Daraus folgt der **Rohstoffbedarf**:
+     - `confirmed`: Bedarf direkt belegt (Rohstoffliste auf der Website, Ausschreibung, Bericht über eine Anlage für den Rohstoff).
+     - `likely`: für diese Glasart bzw. dieses Verfahren üblich, aber nicht direkt belegt.
+     - `small`: nur geringe Mengen (kleines Werk, Rohstoff nur als Nebenbestandteil). **Wird trotzdem eingetragen**, auch kleine Abnehmer werden kontaktiert.
+     - `unclear`: Glasart nicht feststellbar. Wird eingetragen, die Begründung nennt, was fehlt.
+     - **kein Bedarf:** Das Werk ist eine Variante ohne Bedarf (`no_need_variants`) oder die Zusammensetzung schliesst den Rohstoff sonst sicher aus. Dann `reject`, mit Glasart und Beleg im Grund. Nur bei klarem Beleg der Glasart, nicht aus Vermutung.
    - Prüfe zuerst die offizielle Website. Höchstens 4 Seitenabrufe pro Kandidat.
    - Ist deine eigene Prüfung klar negativ: `reject`, keine Gegenprüfung nötig.
 6. **Zweite Quelle (Pflicht für jede Firma, die du eintragen willst):**
@@ -61,8 +67,10 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
    | unsicher (Borosilikat, widersprüchliche Angaben) | egal | `add --uncertain` mit Begründung |
    | passt | Register-Werk oder Antigravity-Fund mit wiedergefundenem Zitat | `add` mit `--register-id` bzw. `--agy-ref`, ohne Gegenprüfung |
    | passt nicht (z. B. Register-Werk gehört nicht zur Suchbeschreibung, Antigravity-Fund schmilzt nicht selbst) | egal | `reject` mit `--register-id` bzw. `--agy-ref` |
+   | passt, aber Gegenprüfung meldet `need: none` (Variante ohne Bedarf) | `contradicted` | Glasart selbst prüfen. Belegt: `reject`. Sonst wie `contradicted` oben (ein Einwand) |
 
    - **Begründung** (`--reason`) auf Deutsch, 2–4 Sätze: welches Werk, wo, welche Glasart, woran du die eigene Schmelze erkennst (z. B. „Floatlinie mit 600 t/Tag laut Website“). Nur Belegtes. Das CRM hängt das Ergebnis der Gegenprüfung selbst an.
+   - `--need` und `--need-note` (Pflicht): Rohstoffbedarf nach Schritt 5 und in einem Satz die Glasart samt Beleg, z. B. „Kalk-Natron-Behälterglas; Dolomit für diese Glasart üblich“ oder „Website listet Dolomit als Rohstoff“. Weicht die Gegenprüfung beim Bedarf ab (z. B. du `likely`, sie `small`), nimm die vorsichtigere Stufe und nenne beide.
    - `--website`: offizielle Website, dieselbe wie bei der Gegenprüfung. `--source`: die Seiten, die du selbst geöffnet hast und die die Schmelze belegen.
    - `--found-by` (für die Statistik, wie gut jede Quelle ist, ehrlich angeben): `own`, wenn die Firma in deiner Liste aus Schritt 3 steht, auch wenn sie zusätzlich im Register, oder bei Antigravity steht. Sonst die Quelle, über die du sie kennst: `register` oder `antigravity`. Ohne `--found-by` gilt bei `--register-id` automatisch `register`, bei `--agy-ref` `antigravity`. Gib `--register-id` und `--agy-ref` immer an, wenn die Firma dort steht, auch bei `own`.
    - **Passt nicht:** `reject` mit einem Satz Grund, bei Register-Werken und Antigravity-Funden mit `--register-id` bzw. `--agy-ref`.

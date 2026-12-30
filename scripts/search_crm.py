@@ -6,7 +6,7 @@
         Wie viele Firmen dieser Lauf noch eintragen darf, und ob er abgebrochen wurde
     python3 tools/search_crm.py log "<Land>" "<was du gerade tust>"
         Kurzer Eintrag ins Protokoll, damit das Team sieht, wie du arbeitest
-    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] [--register-id R<n>] [--agy-ref A<n>] --found-by own|register|antigravity
+    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] --need confirmed|likely|small|unclear --need-note "<Glasart, Beleg>" [--register-id R<n>] [--agy-ref A<n>] --found-by own|register|antigravity
         Passende Firma mit Status „Recherchiert“ eintragen (das CRM prüft selbst auf Doppelte)
     python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<warum nicht>" [--website <url>] [--register-id R<n>] [--agy-ref A<n>]
         Geprüfte, aber unpassende Firma festhalten, damit sie nicht wieder geprüft wird
@@ -47,7 +47,17 @@ def cmd_context(country: str) -> None:
     _, cfg = search_api.request("GET", "/config")
     data["search_description"] = (cfg.get("settings") or {}).get("description")
     data["origin"] = (cfg.get("settings") or {}).get("origin")
+    data["no_need_variants"] = no_need_variants()
     print(json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def no_need_variants() -> list[dict]:
+    """Varianten ohne Bedarf aus dem bestätigten Rohstoff-Profil (nur eingeschaltete)."""
+    status, info = search_api.request("GET", "/profile")
+    if status != 200 or not info.get("confirmed_at"):
+        return []
+    return [{k: v.get(k) for k in ("name", "industry", "signs", "reasons")}
+            for v in (info.get("profile") or {}).get("no_need") or [] if v.get("enabled")]
 
 
 def own_notes(country: str) -> Path:
@@ -127,6 +137,8 @@ def cmd_add(args: argparse.Namespace) -> None:
         "sources": args.source,
         "uncertain": args.uncertain,
         "found_by": found_by,
+        "need": args.need,
+        "need_note": args.need_note,
         "evidence": evidence_for(args),
     }
     status, data = search_api.request("POST", "/companies", body)
@@ -177,6 +189,9 @@ def main() -> None:
     p.add_argument("--reason", required=True)
     p.add_argument("--source", action="append", required=True)
     p.add_argument("--uncertain", action="store_true")
+    p.add_argument("--need", required=True, choices=["confirmed", "likely", "small", "unclear"],
+                   help="Rohstoffbedarf des Werks: belegt, wahrscheinlich, gering, unklar (kein Bedarf = reject)")
+    p.add_argument("--need-note", required=True, help="Glasart bzw. Verfahren und woran du den Bedarf festmachst")
     p.add_argument("--register-id", help="R-Nummer aus sources: Werk aus dem amtlichen Register")
     p.add_argument("--agy-ref", help="A-Nummer aus sources: von Antigravity gefunden")
     p.add_argument("--found-by", choices=["own", "register", "antigravity"],
