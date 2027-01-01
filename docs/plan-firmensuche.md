@@ -43,6 +43,7 @@ Optional (heutige Stufen sind im Konsens). Angefangene Länder werden immer zuer
 
 ## E. Statistik und Rückmeldung
 1. found_by erweitern: Register, Claude, Antigravity (erledigt)
+   - E2/E3 gebaut 01.01.2027 (CRM fea7186, Migration 20270101000000_search_feedback.sql): Bewertung auf der Firmenseite, Karte „Qualität der Funde“ auf der Seite Firmensuche
 2. Bewertung "stimmt / falsch" im CRM
 3. Auswertung pro Quelle: Funde, Fehlerquote, nur-hier-gefunden
 
