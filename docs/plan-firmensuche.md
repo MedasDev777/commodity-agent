@@ -30,7 +30,7 @@ CRM-Änderungen nur auf Branch `feat/company-search` (User mergt, führt Migrati
 5. KI-Recherche (siehe D)
 
 ## C. Stufen neu berechnet
-Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), Seeweg ab Ursprung, Sanktionen. Agenten schreiben Begründung, prüfen nur Ausreisser. Von Hand gesetzte Stufen bleiben.
+Optional (heutige Stufen sind im Konsens). Angefangene Länder werden immer zuerst fertig bearbeitet, auch wenn sich ihre Stufe ändert. Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), Seeweg ab Ursprung, Sanktionen. Agenten schreiben Begründung, prüfen nur Ausreisser. Von Hand gesetzte Stufen bleiben.
 
 ## D. Suchlauf neu, pro Land
 1. Register-Kandidaten (wo erfasst): amtlicher Beleg = Schmelznachweis; Claude prüft Zuordnung, Website, Doppelte
@@ -58,5 +58,5 @@ A -> B1/B2 -> E1 -> D -> C -> E2/E3 -> B3 -> F
 ## Offen beim User
 - ~~Migration 20261229020000_remove_clay.sql ausführen~~ (erledigt 01.01.2027)
 - Sanktionsländer (Russland, Belarus, Iran) festlegen
-- PR fix/unknown-status-fallback mergen
+- ~~PR fix/unknown-status-fallback mergen~~ (gemergt als PR #5)
 - Nach Merge: SEARCH_CRM_URL und VERCEL_PROTECTION_BYPASS aus VPS-.env entfernen
