@@ -56,7 +56,7 @@ Punktzahl aus Importmenge (Comtrade), Zahl aktiver Abnehmerwerke (Register), See
 A -> B1/B2 -> E1 -> D -> C -> E2/E3 -> B3 -> F
 
 ## Offen beim User
-- Migration 20261229020000_remove_clay.sql ausführen
+- ~~Migration 20261229020000_remove_clay.sql ausführen~~ (erledigt 01.01.2027)
 - Sanktionsländer (Russland, Belarus, Iran) festlegen
 - PR fix/unknown-status-fallback mergen
 - Nach Merge: SEARCH_CRM_URL und VERCEL_PROTECTION_BYPASS aus VPS-.env entfernen
