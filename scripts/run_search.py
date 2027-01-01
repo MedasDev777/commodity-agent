@@ -230,7 +230,9 @@ def do_run(config: dict) -> int:
                     log(f"GESTOPPT: {low}")
                     return 1
             fresh = search_api.api("GET", "/config")
-            country = next((c for c in fresh["countries"] if c["status"] != "exhausted"), None)
+            # Ein angefangenes Land zuerst fertig machen, auch wenn sich seine Stufe inzwischen geändert hat
+            country = (next((c for c in fresh["countries"] if c["status"] == "in_progress"), None)
+                       or next((c for c in fresh["countries"] if c["status"] != "exhausted"), None))
             if not country:
                 summary.append("Alle Länder sind erschöpft.")
                 break
