@@ -51,6 +51,8 @@ Optional (heutige Stufen sind im Konsens). Angefangene Länder werden immer zuer
   - Messwert 29.12.2026: ein Land mit Antigravity als Finder ≈ 5–6 % des 5-Stunden-Fensters, ≈ 1,5 % der Woche (Claude ≈ 2 % Fenster pro Land). Antigravity ist der Engpass.
   - Option zweites Antigravity-Konto: getrennte Konfigurationsordner, Auswahl nach Restkontingent (usage.agy_quota), Verbrauch pro Konto; verdoppelt auch die 5 Umgebungen. Vorher klärt der User Googles Nutzungsbedingungen (Mehrfachkonten zur Umgehung von Limits evtl. verboten); Alternative höherer Plan oder ein Konto pro CRM.
 - Weitere Länderregister
+- **Werke und Gruppen zusammenführen (User-Hinweis 01.01.2027):** Die Suche trägt jedes Werk einzeln ein ("Firma - Ort"), auch mehrere Werke eines Konzerns im selben Land. Ob Werke später zusammengelegt werden, hängt von der Hierarchie im Unternehmen ab und zeigt sich spätestens bei der **Kontaktpersonen-Suche** (geplanter eigener KI-Prozess im CRM): Betreut eine Person vermutlich mehrere Werke (zentraler Einkauf/Procurement o. Ä.), kann man die Werke nachträglich zusammenlegen oder einer Gruppe zuordnen. Dabei beachten: Der E-Mail-Agent sieht den Mailverlauf nur pro Firma. Ohne Verknüpfung Werk ↔ Gruppe erkennt er keinen Zweitkontakt (Handbook 8.10), wenn die Gruppe schon angeschrieben wurde (Beispiel: "MEG" Kontaktiert, dazu 3 neue MEG-Werke). Im Testbetrieb bewusst ignoriert, vor Prod-Betrieb klären.
+- Werke im Bau: werden seit 01.01.2027 eingetragen und im CRM als "IM BAU: Stand, geplanter Start" markiert (Lieferanten werden vor dem Start gewählt)
 
 ## Reihenfolge
 A -> B1/B2 -> E1 -> D -> C -> E2/E3 -> B3 -> F

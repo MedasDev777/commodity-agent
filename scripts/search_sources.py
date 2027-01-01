@@ -41,15 +41,16 @@ verbrauchen. In Frage kommen diese Abnehmerbranchen:
 {industries}
 
 Suche gründlich mit Websuche und Browser, auch in der Landessprache, in Verbandslisten, Konzern-Werkslisten und
-Nachrichten. Nur Werke in {country}, die heute in Betrieb sind und den Rohstoff selbst verarbeiten (nicht nur handeln
-oder weiterverarbeiten). Lieber eine Firma weniger als eine erfundene.
+Nachrichten. Nur Werke in {country}, die den Rohstoff selbst verarbeiten (nicht nur handeln oder weiterverarbeiten):
+Werke in Betrieb, UND Werke im Bau oder kurz vor dem Start, wenn es einen konkreten, aktuellen Beleg gibt (Spatenstich,
+Baufortschritt, geplanter Start). Werke im Bau sind besonders wichtig. Lieber eine Firma weniger als eine erfundene.
 
 Für jedes Werk brauchst du eine Seite, die du selbst geöffnet hast und die belegt, was dort hergestellt wird, am besten
 die offizielle Website. Kopiere daraus einen kurzen Satz WÖRTLICH (zeichengenau, in der Originalsprache, höchstens 200
 Zeichen), der die Herstellung belegt. Nicht übersetzen, nicht kürzen, nicht umformulieren.
 
 Im Antwortblock je Werk eine Datenzeile:
-{{"name": "<Firma bzw. Werk>", "city": "<Ort>", "website": "<offizielle Website>", "industry": "<Branche aus der Liste>", "evidence_url": "<Seite mit dem Zitat>", "quote": "<wörtliches Zitat>", "operating": "<woran du erkennst, dass das Werk heute läuft, mit Datum>"}}
+{{"name": "<Firma bzw. Werk>", "city": "<Ort>", "website": "<offizielle Website>", "industry": "<Branche aus der Liste>", "evidence_url": "<Seite mit dem Zitat>", "quote": "<wörtliches Zitat>", "operating": "<woran du erkennst, dass das Werk heute läuft, mit Datum; bei Werken im Bau: IM BAU, Stand und geplanter Start, mit Datum>"}}
 Gibt es im Land keine solchen Werke, eine einzige Zeile: {{"none": true, "reason": "<was du geprüft hast>"}}"""
 
 
@@ -216,7 +217,9 @@ def mark_agy(rows: list[dict], crm_companies: list[dict]) -> None:
 
 
 def profile_key(profile: dict, settings: dict) -> str:
-    basis = json.dumps([settings.get("commodity"), [i.get("name") for i in profile.get("industries", [])]], ensure_ascii=False)
+    # Auftragstext gehört dazu: Ändert er sich (z. B. Werke im Bau), wird die Liste neu erstellt
+    basis = json.dumps([settings.get("commodity"), [i.get("name") for i in profile.get("industries", [])], AGY_TASK],
+                       ensure_ascii=False)
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:12]
 
 

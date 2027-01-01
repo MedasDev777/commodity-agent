@@ -6,7 +6,7 @@
         Wie viele Firmen dieser Lauf noch eintragen darf, und ob er abgebrochen wurde
     python3 tools/search_crm.py log "<Land>" "<was du gerade tust>"
         Kurzer Eintrag ins Protokoll, damit das Team sieht, wie du arbeitest
-    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] --need confirmed|likely|small|unclear --need-note "<Glasart, Beleg>" [--register-id R<n>] [--agy-ref A<n>] --found-by own|register|antigravity
+    python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url> ...] [--uncertain] --need confirmed|likely|small|unclear --need-note "<Glasart, Beleg>" [--construction "<Stand, geplanter Start>"] [--register-id R<n>] [--agy-ref A<n>] --found-by own|register|antigravity
         Passende Firma mit Status „Recherchiert“ eintragen (das CRM prüft selbst auf Doppelte)
     python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<warum nicht>" [--website <url>] [--register-id R<n>] [--agy-ref A<n>]
         Geprüfte, aber unpassende Firma festhalten, damit sie nicht wieder geprüft wird
@@ -139,6 +139,7 @@ def cmd_add(args: argparse.Namespace) -> None:
         "found_by": found_by,
         "need": args.need,
         "need_note": args.need_note,
+        "construction": args.construction,
         "evidence": evidence_for(args),
     }
     status, data = search_api.request("POST", "/companies", body)
@@ -192,6 +193,7 @@ def main() -> None:
     p.add_argument("--need", required=True, choices=["confirmed", "likely", "small", "unclear"],
                    help="Rohstoffbedarf des Werks: belegt, wahrscheinlich, gering, unklar (kein Bedarf = reject)")
     p.add_argument("--need-note", required=True, help="Glasart bzw. Verfahren und woran du den Bedarf festmachst")
+    p.add_argument("--construction", help="Werk im Bau: Stand und geplanter Start, mit Datum und Beleg")
     p.add_argument("--register-id", help="R-Nummer aus sources: Werk aus dem amtlichen Register")
     p.add_argument("--agy-ref", help="A-Nummer aus sources: von Antigravity gefunden")
     p.add_argument("--found-by", choices=["own", "register", "antigravity"],

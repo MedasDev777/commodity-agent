@@ -18,7 +18,7 @@ Du suchst in **einem Land** neue Firmen, die zur Suchbeschreibung im CRM passen,
 | `python3 tools/search_crm.py context "<Land>"` | Suchbeschreibung, Firmen des Landes im CRM, früher abgelehnte Firmen, **Varianten ohne Bedarf** (`no_need_variants`) |
 | `python3 tools/search_crm.py sources "<Land>"` | **Register-Werke** (R1, R2, …: laufende Anlagen mit geprüften Emissionen) und **Antigravitys eigene Funde** (A1, A2, …: mit Zitat und ob es auf der Seite wiedergefunden wurde). Erst nach der eigenen Recherche, sonst verweigert |
 | `python3 tools/search_crm.py log "<Land>" "<Text>"` | kurzer Protokolleintrag für das Team |
-| `python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url>] [--uncertain] --need confirmed\|likely\|small\|unclear --need-note "<Glasart, Beleg>" [--register-id R<n>] [--agy-ref A<n>] [--found-by own\|register\|antigravity]` | passende Firma eintragen |
+| `python3 tools/search_crm.py add --country "<Land>" --name "<Firma>" --website <url> --reason "<Begründung>" --source <url> [--source <url>] [--uncertain] --need confirmed\|likely\|small\|unclear --need-note "<Glasart, Beleg>" [--construction "<Stand, geplanter Start>"] [--register-id R<n>] [--agy-ref A<n>] [--found-by own\|register\|antigravity]` | passende Firma eintragen |
 | `python3 tools/search_crm.py reject --country "<Land>" --name "<Firma>" --reason "<Grund>" [--website <url>] [--register-id R<n>] [--agy-ref A<n>]` | geprüfte, unpassende Firma festhalten |
 | `python3 tools/search_crm.py exhausted --country "<Land>" --reason "<was gesucht und geprüft wurde>"` | Land ist fertig |
 | `python3 tools/search_crm.py status` | freie Plätze, Abbruch |
@@ -43,6 +43,7 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
    - **Antigravitys Funde** prüfst du **selbst und unabhängig**, mit eigenen Quellen. `quote_verified: true` heisst nur, dass sein Zitat wörtlich auf der Seite steht, nicht dass die Firma passt.
 5. **Jeden Kandidaten selbst prüfen**, nach Handbook 2.6 der Firma:
    - Schmilzt **dieses Werk in diesem Land** selbst Glas aus Rohstoffen (Gemenge, Schmelzwanne/Ofen)? Belege: Werksseite, Produktionsbeschreibung, Kapazität in Tonnen pro Tag, Nachrichten zu Wannenreparatur oder neuer Wanne.
+   - **Werke im Bau sind sehr wertvoll** (Lieferanten werden vor dem Start gewählt). Neubau, Erweiterung mit neuer Wanne, Werk kurz vor dem Start: eintragen, wenn ein konkreter, aktueller Beleg vorliegt (Spatenstich, Baufortschritt, Wanne bestellt, geplanter Start). Dann **immer** `--construction "<Stand, geplanter Start, Datum der Quelle>"` angeben, z. B. „Bau seit 12/2025, Start geplant 2. Halbjahr 2026 (Meldung vom 03.2026)“. Das CRM markiert die Firma deutlich als IM BAU. Reine Ankündigungen ohne Fortschritt seit über 2 Jahren: `reject`.
    - Nicht passend: reine Weiterverarbeiter (Härten, Laminieren, Isolierglas, Spiegel, Zuschnitt), Händler, Vertriebs- oder Dekorationstöchter ausländischer Hersteller, Keramik ohne Glasschmelze.
    - **Was genau stellt das Werk her** (Glasart bzw. Verfahren, z. B. Kalk-Natron-Behälterglas, Bleikristall, Borosilikat, E-Glasfaser)? Daraus folgt der **Rohstoffbedarf**:
      - `confirmed`: Bedarf direkt belegt (Rohstoffliste auf der Website, Ausschreibung, Bericht über eine Anlage für den Rohstoff).

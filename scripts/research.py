@@ -57,11 +57,15 @@ Tonnen pro Tag, Wannenreparatur.
 Prüfe ausserdem, was das Werk genau herstellt (Glasart bzw. Verfahren), und ob es den Rohstoff braucht.
 
 Im Antwortblock: 2 bis 4 Sätze Begründung auf Deutsch samt Werksort und Glasart, dann genau eine Datenzeile:
-{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "product": "<Glasart bzw. Verfahren>", "need": "confirmed|likely|small|unclear|none", "sources": ["<url>"]}}
+{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "product": "<Glasart bzw. Verfahren>", "need": "confirmed|likely|small|unclear|none", "stage": "operating|construction|unknown", "sources": ["<url>"]}}
 confirmed = eigene Schmelze im Land belegt, und das Werk ist keine Variante ohne Bedarf. contradicted = belegt, dass dort
 nicht geschmolzen wird, kein Werk im Land, oder das Werk ist eine Variante ohne Bedarf. unclear = nicht sicher belegbar.
 need: confirmed = Bedarf direkt belegt (z. B. Rohstoffliste), likely = für diese Glasart üblich, small = nur geringe
-Mengen, unclear = nicht feststellbar, none = fast sicher kein Bedarf. Geringer Bedarf ist KEIN Grund für contradicted."""
+Mengen, unclear = nicht feststellbar, none = fast sicher kein Bedarf. Geringer Bedarf ist KEIN Grund für contradicted.
+stage: operating = Werk läuft, construction = Werk im Bau oder kurz vor dem Start, unknown = unklar. Ein Werk im Bau
+mit konkretem, aktuellem Beleg (Spatenstich, Baufortschritt, Wanne bestellt, geplanter Start) ist für den Lieferanten
+besonders wertvoll: dann verdict confirmed und stage construction, Stand und geplanter Start in der Begründung.
+Reine Ankündigungen ohne Fortschritt seit über 2 Jahren: unclear."""
 
 OBJECTION_TASK = """Du hast eine Firma für einen Dolomit-Lieferanten geprüft. Ein zweiter Prüfer erhebt einen Einwand.
 {fit}
@@ -75,7 +79,7 @@ Regeln: Das ist die einzige Rückfrage, danach ist die Prüfung abgeschlossen. �
 überzeugend klingt. Bist du nach dem Einwand nicht sicher, ist das Ergebnis unclear.
 
 Im Antwortblock: 1 bis 3 Sätze, warum du bleibst oder änderst, dann genau eine Datenzeile:
-{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "product": "<Glasart bzw. Verfahren>", "need": "confirmed|likely|small|unclear|none", "sources": ["<url>"]}}"""
+{{"verdict": "confirmed|contradicted|unclear", "plant": "<Werksort oder leer>", "product": "<Glasart bzw. Verfahren>", "need": "confirmed|likely|small|unclear|none", "stage": "operating|construction|unknown", "sources": ["<url>"]}}"""
 
 
 def take_budget(name: str, env_key: str, default: int) -> tuple[int, int] | None:
@@ -175,14 +179,16 @@ def cmd_verify(country: str, name: str, website: str, objection: str | None) -> 
     if data:
         sources = [s for s in data.get("sources") or [] if isinstance(s, str) and s.startswith("http")][:15]
         need = data.get("need") if data.get("need") in ("confirmed", "likely", "small", "unclear", "none") else "unclear"
+        stage = data.get("stage") if data.get("stage") in ("operating", "construction") else "unknown"
         result = {"verdict": data["verdict"], "plant": str(data.get("plant") or ""), "sources": sources,
-                  "product": str(data.get("product") or "")[:200], "need": need}
-        summary = ((f"Werk: {result['plant']}. " if result["plant"] else "")
+                  "product": str(data.get("product") or "")[:200], "need": need, "stage": stage}
+        summary = (("WERK IM BAU laut Antigravity. " if stage == "construction" else "")
+                   + (f"Werk: {result['plant']}. " if result["plant"] else "")
                    + (f"Glasart: {result['product']}. " if result["product"] else "")
                    + f"Rohstoffbedarf laut Antigravity: {NEED_LABEL[need]}. " + reply.text[:3300])
     else:
         # Keine lesbare Antwort: gilt als unklar, nie als bestätigt
-        result = {"verdict": "unclear", "plant": "", "sources": [], "product": "", "need": "unclear"}
+        result = {"verdict": "unclear", "plant": "", "sources": [], "product": "", "need": "unclear", "stage": "unknown"}
         summary = f"Gegenprüfung ohne lesbares Ergebnis: {reply.error or 'Antwortblock ohne gültige Datenzeile.'}"
     if objection:
         summary = f"Nach Einwand von Claude ({objection[:300]}): {summary}"
@@ -195,7 +201,7 @@ def cmd_verify(country: str, name: str, website: str, objection: str | None) -> 
         "verdict": result["verdict"], "summary": summary[:4000], "sources": result["sources"],
     })
     print(json.dumps({"verdict": result["verdict"], "plant": result["plant"], "product": result["product"],
-                      "need": result["need"], "summary": summary,
+                      "need": result["need"], "stage": result["stage"], "summary": summary,
                       "sources": result["sources"], "objection_round": bool(objection),
                       "reported_to_crm": status == 201, "seconds": reply.seconds}, ensure_ascii=False))
     return 0 if status == 201 else 1
