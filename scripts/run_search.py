@@ -168,6 +168,18 @@ def search_country(run_id: str, country: str, remaining: int, settings: dict, lo
     return result
 
 
+def profile_problem() -> str | None:
+    """Ohne bestätigtes Rohstoff-Profil wird nicht gesucht (sonst fehlen Register, Antigravity-Liste, Varianten)."""
+    status, info = search_api.request("GET", "/profile")
+    if status != 200:
+        return f"Rohstoff-Profil nicht lesbar (HTTP {status})."
+    if not info.get("profile"):
+        return "Kein Rohstoff-Profil vorhanden. Im CRM zuerst ein Profil vorschlagen lassen und bestätigen."
+    if not info.get("confirmed_at"):
+        return "Rohstoff-Profil ist nicht bestätigt. Im CRM prüfen und bestätigen, dann neu starten."
+    return None
+
+
 def report_quota() -> None:
     """Letzten Kontingent-Stand ans CRM (Anzeige oben in der Firmensuche)."""
     if LAST_QUOTA:
@@ -193,7 +205,7 @@ def do_run(config: dict) -> int:
     summary: list[str] = []
     meter = usage.Meter()
     try:
-        problem = preflight(settings, need_agy=True)
+        problem = profile_problem() or preflight(settings, need_agy=True)
         report_quota()
         if problem:
             search_api.api("PATCH", f"/runs/{run_id}", {"status": "failed", "error": problem})
