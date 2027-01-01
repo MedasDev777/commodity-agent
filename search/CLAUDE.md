@@ -64,7 +64,7 @@ Ländernamen immer genau so schreiben wie im Auftrag (deutsch, z. B. „Bulgarie
    | passt | `confirmed` | `add` (passend) |
    | passt | `unclear` | `add --uncertain`, Begründung nennt, was fehlt |
    | passt | `contradicted` | Quellen der Gegenprüfung selbst öffnen. Hat sie recht: `reject`. Hast du belegte Gegenargumente: **ein** Einwand (siehe unten). Danach gilt das neue Ergebnis der Gegenprüfung, nach dieser Tabelle. Bleibt es `contradicted` oder `unclear`: `reject` oder `add --uncertain` mit beiden Sichtweisen |
-   | unsicher (Borosilikat, widersprüchliche Angaben) | egal | `add --uncertain` mit Begründung |
+   | unsicher (Glasart nicht feststellbar, z. B. „Borosilikat“ ohne Angabe, ob 3.3 oder Pharma-Neutralglas; widersprüchliche Angaben) | egal | `add --uncertain --need unclear` mit Begründung. Belegtes Borosilikat 3.3 ist eine Variante ohne Bedarf: `reject` |
    | passt | Register-Werk oder Antigravity-Fund mit wiedergefundenem Zitat | `add` mit `--register-id` bzw. `--agy-ref`, ohne Gegenprüfung |
    | passt nicht (z. B. Register-Werk gehört nicht zur Suchbeschreibung, Antigravity-Fund schmilzt nicht selbst) | egal | `reject` mit `--register-id` bzw. `--agy-ref` |
    | passt, aber Gegenprüfung meldet `need: none` (Variante ohne Bedarf) | `contradicted` | Glasart selbst prüfen. Belegt: `reject`. Sonst wie `contradicted` oben (ein Einwand) |
